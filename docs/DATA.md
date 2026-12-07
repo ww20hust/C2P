@@ -95,8 +95,8 @@ request subject to data-access and privacy requirements:
 - **MMC** — National Metabolic Management Center cohort (233,633 patients, 2,230,383
   encounters, 10 metabolic/cardiovascular drugs).
 - **Pan-cancer** — mortality cohort for ten anticancer drugs (Table 1).
-- **Patient-derived tumour organoids** — 313 patient–drug observations from 26 patients and
-  39 drugs, 978 landmark genes.
+
+The organoid analysis uses public data; see section 7.
 
 ### Expected clinical schema
 
@@ -138,3 +138,66 @@ closest to those times within days 30–150, 90–270 and 270–460 after `t`.
 DrugBank and MedDRA are licence-gated; check each terms of use before redistribution.
 De-identify clinical data before analysis and never commit it to this repository
 (`.gitignore` excludes `data/`, `artifacts/` and checkpoint formats).
+
+## 7. Patient-derived tumour organoid (PTC) data — public
+
+The organoid analysis uses the **PTC drug-perturbation transcriptomes released with
+UniCure** (Chen et al., *Cancer Cell* 2026, doi:10.1016/j.ccell.2026.07.010). Bulk RNA-seq
+of patient-derived tumour(-like) cell clusters, one untreated control and a matched
+drug-treated profile per patient.
+
+| Resource | Where |
+|---|---|
+| Processed PTC expression matrix (used here) | <https://doi.org/10.6084/m9.figshare.29604914> |
+| Weights, splits and processed pre-training data | <https://doi.org/10.6084/m9.figshare.32077296> |
+| Per-figure raw data | <https://doi.org/10.6084/m9.figshare.30354217> |
+| Reference code and download instructions | <https://github.com/ZexiChen502/UniCure> |
+| Raw sequencing reads (controlled access) | GSA-Human **PRJCA047545**, <https://ngdc.cncb.ac.cn/gsa-human/browse/HRA> |
+
+### Composition
+
+| Cohort | Patients | Drugs | Observations |
+|---|---|---|---|
+| LUAD (lung adenocarcinoma) | 3 | 39 | 117 |
+| BLCA (bladder urothelial) | 3 | 39 | 117 |
+| TNBC (triple-negative breast) | 20 | 4 | 79 |
+| **Combined** | **26** | **39** | **313** |
+
+The LUAD and BLCA cohorts share one 39-compound panel of chemotherapeutics and targeted
+agents; the TNBC panel is a four-drug subset (carboplatin, docetaxel, epirubicin,
+paclitaxel), with one patient lacking paclitaxel. The 978 L1000 landmark genes appear in
+the same order in all three cohorts, so the matrices concatenate directly.
+
+### Preprocessing applied by the loader
+
+- Expression is `log2(1 + x)`; the model predicts absolute log2 expression and the
+  change is `Δ = prediction − control`.
+- Drug names are mapped onto the vector vocabulary (`PTX → paclitaxel`,
+  `5-Fluorouracil → fluorouracil`, `Actinomycm D → dactinomycin`,
+  `Ribcociclib → ribociclib`).
+- **Utidelone is excluded**: six rows have no 128-d drug vector, so the release's 319
+  raw rows become 313 (`PTCConfig.excluded_drugs`).
+- Each patient's matched control is the untreated profile from the same cohort
+  (`PTCConfig.control_labels`, default DMSO / control / vehicle).
+
+### Two frozen inputs
+
+| Input | Dimension | Source |
+|---|---|---|
+| Cell state | 1280 | UCE-LoRA embedding of the patient's control profile, L2-normalised, one per patient |
+| Drug vector | 128 | Aligned structure ⊕ perturbation embedding, L2-normalised, one per drug |
+
+Both are supplied as inputs and are not trained. If the UniCure cell embeddings are not
+available, `scripts/run_organoid.py` builds a fixed random projection of the control
+expression so the model and evaluation still run; substitute the UCE embeddings for
+results comparable to the original analysis.
+
+### Limits of this dataset
+
+The rows are 313 (patient, drug) observations from 26 sources, and 75% of them come from
+six cell lines. Each (patient, drug) pair is measured once, without dose or time variation.
+The random row holdout is a completion setting: the same patient and the same drug can
+appear in training and test, so the evaluation does not measure extrapolation to new drugs
+or new patients. Per-gene correlations rest on about 60 test rows, which is why the
+analysis averages 20 splits and tests gene effects with a permutation null rather than
+reporting a single split.

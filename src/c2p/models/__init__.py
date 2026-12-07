@@ -13,7 +13,12 @@ from .clinical import (
 )
 from .patient_state import CausalAttentionPatientEncoder, PatientStateEncoder
 from .adverse_reactions import MultiOutputMLP
-from .organoid import OrganoidPerturbationModel
+from .organoid import (
+    OrganoidPerturbationModel,
+    PerturbationDims,
+    SlidingWindowPerturbationModel,
+    perturbation_loss,
+)
 
 __all__ = [
     "ContrastiveDrugEncoder",
@@ -27,4 +32,7 @@ __all__ = [
     "aggregate_drug_token",
     "MultiOutputMLP",
     "OrganoidPerturbationModel",
+    "SlidingWindowPerturbationModel",
+    "PerturbationDims",
+    "perturbation_loss",
 ]

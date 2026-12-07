@@ -35,6 +35,7 @@ C2P/
 │   │   ├── structure.py      molecular fingerprints (RDKit Morgan, hashed n-gram fallback)
 │   │   ├── holdouts.py       drug- / regimen-level holdout construction + leakage guards
 │   │   ├── schema.py         long-format EHR → padded patient tensors
+│   │   ├── organoid_ptc.py   loader for the public PTC (organoid) matrices
 │   │   └── simulation.py     synthetic cohorts with the study's shape (no real patients)
 │   ├── models/
 │   │   ├── contrastive.py    structure & transcriptome encoders, InfoNCE, drug-token
@@ -42,13 +43,15 @@ C2P/
 │   │   ├── patient_state.py  visit encoder, causal-attention & GRU patient encoders
 │   │   ├── clinical.py       patient-only vs drug-informed outcome models
 │   │   ├── adverse_reactions.py  multi-output MLP for MedDRA HLT prediction
-│   │   └── organoid.py       organoid drug-response model
+│   │   └── organoid.py       windowed cross-attention organoid response model
 │   ├── training/             alignment and clinical training loops
 │   ├── evaluation/           one module per results section (Figs 2–9, Table 1)
 │   ├── metrics.py            AUROC/AUPR/R²/MAE/Brier, retrieval, purity, statistics
 │   ├── figures.py            figure rendering from analysis output
 │   └── config.py             YAML config with ${interpolation}
-├── scripts/run_demo.py       end-to-end run on the synthetic cohort
+├── scripts/
+│   ├── run_demo.py           end-to-end run on the synthetic cohort
+│   └── run_organoid.py       PTC (organoid) transcriptional-response analysis
 ├── configs/config.yaml       paths, hyperparameters, demo settings
 ├── docs/                     method notes, data guide, results map
 └── tests/                    unit + integration tests
@@ -72,6 +75,13 @@ the study data (sizes, missingness, label sparsity, holdout semantics):
 
 ```bash
 python scripts/run_demo.py
+```
+
+The organoid analysis runs on the public PTC matrices, or on a generated stand-in cohort:
+
+```bash
+python scripts/run_organoid.py --ptc-dir data/raw/ptc     # requires the Figshare download
+python scripts/run_organoid.py --synthetic --reduced      # no download
 ```
 
 Outputs land in `artifacts/demo/`: JSON metrics plus `fig2_similarity.png`,
@@ -135,6 +145,10 @@ of the test drug/combination are reserved for testing and excluded from training
 - **LINCS L1000** drug-perturbation transcriptomes: [CLUE](https://clue.io/) ·
   GEO [GSE92742](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE92742) (Phase I) ·
   [GSE70138](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE70138) (Phase II)
+- **Patient-derived tumour cluster (organoid) transcriptomes** — the public PTC release
+  from UniCure: [processed matrix](https://doi.org/10.6084/m9.figshare.29604914) ·
+  [weights and splits](https://doi.org/10.6084/m9.figshare.32077296) ·
+  [code](https://github.com/ZexiChen502/UniCure)
 - **SIDER** adverse-drug-reaction labels: <http://sideeffects.embl.de/download/>
 - **DrugBank / ChEMBL / PubChem**: structures & mechanism annotations (licence-gated;
   see [docs/DATA.md](docs/DATA.md))

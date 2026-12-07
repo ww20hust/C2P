@@ -88,12 +88,36 @@ Bonferroni–Dunn critical differences are computed from the studentised range.
 
 ## 5. Organoid response model
 
-Both arms predict the gene-wise expression change from the identical pre-perturbation
-state; the drug input is a structure-only vector versus the aligned token projected to the
-same width. Training minimises `1 − mean_gene Pearson correlation`, aligned with the
-evaluation metric. Holdouts are 20 random 20% observation splits; the "seed-variation
-threshold" is supplied as data because it must be measured by retraining the *same*
-representation under different seeds.
+The model maps a patient's baseline state and one drug to that patient's expression of 978
+landmark genes after exposure. Inputs are a frozen 1280-d cell state and a frozen 128-d
+drug vector; the output is absolute log2 expression, and the predicted change is
+`Δ = prediction − control`.
+
+Interaction is windowed cross-attention rather than concatenation: the cell state is
+unfolded into 79 overlapping windows (window 32, stride 16) that act as queries, the drug
+vector is projected from 128 to 512 and unfolded into 31 windows that act as keys and
+values, and each cell window attends over the drug windows. The attention map is 79 × 31;
+the attended values flatten to 5056 and decode through the fusion block to 978 outputs.
+Most capacity sits in fusion and decoding (≈63.5 M of 63.57 M parameters); the drug side
+holds ≈66 k. A concatenation variant, `OrganoidPerturbationModel`, is kept as a compact
+baseline.
+
+Training minimises `MSE(prediction, target) + (1 − cos(Δpred, Δtrue))`, with Adam at
+1e-4, batch 16, early stopping on validation mean per-row Pearson correlation of the
+change, patience 10.
+
+Holdouts are 20 random 20% row splits with 10% of the remainder for validation, subject to
+at least one training row per drug and two per patient. Scoring is per gene: both the
+predicted and observed changes have each patient's mean *training* response subtracted,
+and the predicted side uses the model's own predictions, so a model that emits one profile
+per patient scores zero. Per-gene correlations are averaged over splits and tested with a
+sign-flip permutation over splits plus Benjamini–Hochberg control, against an empirical
+seed-variation threshold (0.0497) measured by retraining the same representation with
+different seeds. MSE is reported as an effect size.
+
+The random row holdout is a completion setting — the same patient and drug may appear in
+training and test — so it measures interpolation within the observed patient and drug
+panels, not extrapolation to new drugs or new patients.
 
 ## 6. Statistics
 

@@ -10,6 +10,7 @@ data/
     ├── lincs_profiles.h5           /profiles/<drug> -> (n_profiles, 978)
     ├── moa_labels.tsv              drug<TAB>moa
     ├── sider_hlt.parquet           drug, hlt, label (long format)
+    ├── ptc/                        UniCure PTC matrices (Figshare 29604914)
     ├── organoids/organoids.h5      state, response, patient, drug
     └── clinical/
         ├── visits.parquet
