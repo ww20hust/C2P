@@ -17,14 +17,14 @@ Two task kinds are supported here:
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 
 from ..data.schema import PatientBatch
-from ..models.clinical import DrugInformedPatientModel, PatientOnlyModel, ModelPair
+from ..models.clinical import ModelPair
 from ..utils import get_device
 
 
