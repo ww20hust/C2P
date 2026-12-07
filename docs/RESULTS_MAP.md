@@ -36,7 +36,7 @@ on the real data.
 | Fig. 4E | per-SOC paired Wilcoxon, BH | `evaluation.adverse_reactions.soc_paired_tests` |
 | Fig. 4F | signals per compound by percentile bin | `evaluation.adverse_reactions.percentile_bin_signals` |
 | Fig. 4G | failure-item concordance enrichment | `evaluation.adverse_reactions.failure_concordance_enrichment` |
-| Fig. 5a–d | per-gene organoid correlations | `evaluation.organoid.paired_gene_correlations`, `permuted_gene_tests`, `top_genes` |
+| Fig. 5a–d | per-gene organoid correlations | `evaluation.organoid.evaluate_splits`, `sign_flip_gene_tests`, `top_genes`; data via `data.organoid_ptc` |
 | Fig. 6a–c | PFS/OS for held-out combinations | `evaluation.clinical_holdout.evaluate_drug_holdout`, `landmark_curve` |
 | Fig. 7 | ADR AUROC in held-out combinations | `evaluate_drug_holdout` with `task="binary"` |
 | Fig. 8 | ΔPFS regimen stratification | `evaluation.clinical_holdout.regimen_delta_pfs`, `kaplan_meier`, `hazard_ratio_logrank` |
@@ -67,5 +67,10 @@ on the real data.
   wording ("aggregating the resulting embeddings"); the encoders themselves are
   MLP-based references, and the exact choice of encoder architecture is not specified in
   the manuscript.
-- Organoid state in the paper is a frozen 1,280-d pretrained cell representation; here the
-  state encoder is supplied by the caller so any pretrained embedding can be plugged in.
+- Organoid state in the paper is a frozen 1,280-d pretrained cell representation (UCE-LoRA
+  of the control profile) and the drug side a frozen 128-d vector; both are passed in as
+  tensors, so any pretrained embedding can be substituted. The model itself is
+  `models.organoid.SlidingWindowPerturbationModel`: cell windows as queries, drug windows as
+  keys/values, 5056-d fusion, 978 outputs, 63.6 M parameters of which the drug side is ~0.1%.
+- Organoid evaluation is patient-centred with offsets taken from each patient's training
+  rows, on both the predicted and observed side, so a drug-blind model scores zero.
