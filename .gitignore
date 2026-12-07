@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Data and model artifacts (never commit patient-level data)
+data/raw/
+data/interim/
+data/processed/
+artifacts/
+checkpoints/
+*.pt
+*.pth
+*.ckpt
+*.npz
+*.parquet
+*.h5ad
+
+# Notebooks
+.ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp

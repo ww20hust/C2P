@@ -1,0 +1,170 @@
+# C2P — Cell-to-Patient virtual-patient framework
+
+Reference implementation for the manuscript *"Integrating virtual cells and patients to
+predict individualized therapeutic responses and adverse effects."*
+
+C2P learns **transferable drug representations** by contrastively aligning molecular
+structure with drug-induced cellular transcriptomes, then uses them as **drug tokens**
+alongside **longitudinal patient states** to predict individualized efficacy and adverse
+effects — including for drugs and treatment combinations *never seen during clinical model
+training*.
+
+```
+                       ┌─────────────────────────────┐
+  molecular structure ─┤                             │
+  (fingerprints)       │  contrastive alignment      ├──► 128-d drug token
+  drug-perturbed       │  (InfoNCE, multi-positive)  │    (structure ⊕ transcriptome)
+  RNA-seq profiles ────┤                             │
+                       └─────────────────────────────┘                │
+                                                                      ▼
+  longitudinal EHR ────► patient-state encoder  ────────────►  virtual-patient model
+  (labs, vitals, dx)     (causal attention / GRU)                ├─ patient-only  (baseline)
+                                                                 └─ drug-informed (state + token)
+                                                                      │
+                                                                      ▼
+                                                        individualized efficacy & ADR risk
+                                                        for held-out treatments
+```
+
+## Repository layout
+
+```
+C2P/
+├── src/c2p/
+│   ├── data/
+│   │   ├── structure.py      molecular fingerprints (RDKit Morgan, hashed n-gram fallback)
+│   │   ├── holdouts.py       drug- / regimen-level holdout construction + leakage guards
+│   │   ├── schema.py         long-format EHR → padded patient tensors
+│   │   └── simulation.py     synthetic cohorts with the study's shape (no real patients)
+│   ├── models/
+│   │   ├── contrastive.py    structure & transcriptome encoders, InfoNCE, drug-token
+│   │   │                     aggregation
+│   │   ├── patient_state.py  visit encoder, causal-attention & GRU patient encoders
+│   │   ├── clinical.py       patient-only vs drug-informed outcome models
+│   │   ├── adverse_reactions.py  multi-output MLP for MedDRA HLT prediction
+│   │   └── organoid.py       organoid drug-response model
+│   ├── training/             alignment and clinical training loops
+│   ├── evaluation/           one module per results section (Figs 2–9, Table 1)
+│   ├── metrics.py            AUROC/AUPR/R²/MAE/Brier, retrieval, purity, statistics
+│   ├── figures.py            figure rendering from analysis output
+│   └── config.py             YAML config with ${interpolation}
+├── scripts/run_demo.py       end-to-end run on the synthetic cohort
+├── configs/config.yaml       paths, hyperparameters, demo settings
+├── docs/                     method notes, data guide, results map
+└── tests/                    unit + integration tests
+```
+
+## Install
+
+```bash
+git clone https://github.com/ww20hust/C2P.git
+cd C2P
+python -m venv .venv && source .venv/bin/activate
+pip install -e .            # add ".[chem]" for RDKit, ".[dev]" for tests
+```
+
+Requires Python ≥ 3.10. CPU is enough for the demo; CUDA/MPS are used automatically.
+
+## Quick start (no data needed)
+
+The demo runs every analysis stage on a **synthetic cohort** with the same structure as
+the study data (sizes, missingness, label sparsity, holdout semantics):
+
+```bash
+python scripts/run_demo.py
+```
+
+Outputs land in `artifacts/demo/`: JSON metrics plus `fig2_similarity.png`,
+`fig4_adr.png`, `fig9_holdout.png`. The numbers are illustrative, not the paper's results.
+
+## Using your own data
+
+1. Put files under `data/raw/` following [docs/DATA.md](docs/DATA.md) and point
+   `configs/config.yaml` at them.
+2. Align drug views:
+
+```python
+from c2p.training.contrastive import align_drug_representation, AlignmentConfig
+model, info = align_drug_representation(structure, transcriptomes, cfg=AlignmentConfig())
+```
+
+3. Build a drug-token table and a longitudinal patient batch, then evaluate a drug
+   holdout:
+
+```python
+from c2p.data import holdouts, schema
+from c2p.models.clinical import build_model_pair
+from c2p.models.patient_state import CausalAttentionPatientEncoder
+from c2p.training.clinical import TrainConfig
+from c2p.evaluation.clinical_holdout import evaluate_drug_holdout
+
+split = holdouts.drug_holdout(prescriptions, "dapagliflozin")
+holdouts.assert_no_leakage(split, prescriptions)          # hard guard
+
+pair = build_model_pair(lambda: CausalAttentionPatientEncoder(n_features=42),
+                        drug_dim=128, out_dim=1)
+result = evaluate_drug_holdout(pair, batch, targets, split, TrainConfig(task="binary"))
+print(result.delta())    # drug-informed − patient-only, sign-corrected
+```
+
+## Method summary
+
+**Drug representation.** A drug `d` has a structure view `s_d` and several transcriptomic
+views `x_{d,i}`. Modality-specific encoders map both to a shared 128-d space; a
+symmetric InfoNCE with a multi-positive mask (every view of the same drug is a positive)
+pulls matched views together and pushes different drugs apart. The **drug token** is the
+mean of the aligned structure embedding and the mean aligned transcriptomic embedding —
+built from molecular and cellular measurements only, never from clinical outcomes.
+
+**Patient state.** Each prediction time uses the measurements available up to that time,
+encoded by a masked causal-attention transformer (or GRU). Padding and missing
+measurements are handled explicitly; attention never sees future or absent visits.
+
+**Prediction.** Two identically-parameterised arms: `PatientOnlyModel` (state only) and
+`DrugInformedPatientModel` (state + regimen drug tokens, mean-aggregated over the regimen).
+They share training data, loss, optimiser, epochs and early stopping; only the drug input
+differs. Δ = drug-informed − patient-only, sign-corrected so **positive always favours the
+drug-informed model** (MAE and Brier are negated).
+
+**Evaluation.** Holdouts are defined at the **drug** or **regimen** level: all recipients
+of the test drug/combination are reserved for testing and excluded from training.
+`assert_no_leakage` fails loudly if any recipient leaks into training.
+
+## Data and code availability
+
+- **LINCS L1000** drug-perturbation transcriptomes: [CLUE](https://clue.io/) ·
+  GEO [GSE92742](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE92742) (Phase I) ·
+  [GSE70138](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE70138) (Phase II)
+- **SIDER** adverse-drug-reaction labels: <http://sideeffects.embl.de/download/>
+- **DrugBank / ChEMBL / PubChem**: structures & mechanism annotations (licence-gated;
+  see [docs/DATA.md](docs/DATA.md))
+- **Clinical cohorts** (CHAI, MMC, pan-cancer): available from the corresponding author
+  on reasonable request, subject to data-access and privacy requirements. This repository
+  ships **no patient-level data**.
+
+Full download instructions, expected schemas and accession steps: [docs/DATA.md](docs/DATA.md).
+
+## Caveats
+
+- Retrospective analyses; prediction of an observed outcome is not a causal treatment
+  effect.
+- Cell-derived perturbation profiles depend on cell type, dose and exposure time.
+- Independent external validation and prospective evaluation are required before
+  clinical use.
+- The demo's synthetic numbers are for pipeline verification only.
+
+## Citation
+
+```bibtex
+@article{c2p_virtual_patient,
+  title  = {Integrating virtual cells and patients to predict individualized
+            therapeutic responses and adverse effects},
+  author = {C2P authors},
+  year   = {2026},
+  note   = {Code: https://github.com/ww20hust/C2P}
+}
+```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
