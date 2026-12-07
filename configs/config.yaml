@@ -1,0 +1,66 @@
+# C2P configuration.
+# Paths are relative to the repository root. Set data.root to a directory that
+# holds the HDF5/Parquet files described in docs/DATA.md. The demo pipeline
+# ignores these paths and uses the built-in simulator.
+
+data:
+  root: data/raw
+  structure: ${data.root}/drug_structure.npy         # (n_drugs, 2048) fingerprints
+  transcriptome: ${data.root}/lincs_profiles.h5       # drug -> (n_profiles, 978)
+  drug_names: ${data.root}/drug_names.txt
+  moa_labels: ${data.root}/moa_labels.tsv             # drug, moa
+  adr_labels: ${data.root}/sider_hlt.parquet          # drug x HLT sparse labels
+  clinical:
+    visits: ${data.root}/clinical/visits.parquet      # patient_id, day, drug, measurements
+    prescriptions: ${data.root}/clinical/prescriptions.parquet
+    outcomes: ${data.root}/clinical/outcomes.parquet
+  organoids: ${data.root}/organoids/organoids.h5      # state, response, patient, drug
+
+alignment:
+  embed_dim: 128
+  structure_hidden: 512
+  tx_latent: 512
+  dropout: 0.1
+  temperature: 0.07
+  batch_size: 256
+  lr: 0.001
+  weight_decay: 0.0001
+  epochs: 30
+  seed: 0
+
+retrieval:
+  ks: [1, 5, 10, 20, 50, 100]
+  n_random_pairs: 200000
+
+adr:
+  hidden: 256
+  n_layers: 2
+  dropout: 0.3
+  epochs: 200
+  lr: 0.001
+  n_folds: 10
+  min_positives: 10
+  auroc_threshold: 0.6
+
+organoid:
+  n_splits: 20
+  test_fraction: 0.2
+  seed_variation_threshold: 0.0497
+  n_permutations: 10000
+
+clinical:
+  task: binary
+  epochs: 60
+  batch_size: 64
+  lr: 0.001
+  patience: 8
+  hidden: 128
+  max_visits: 16
+  seed: 0
+
+demo:
+  n_patients: 1200
+  n_drugs: 60
+  n_features: 8
+  seed: 7
+  out_dir: artifacts/demo
