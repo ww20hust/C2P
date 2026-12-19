@@ -156,3 +156,21 @@ def test_run_ptc_protocol_with_a_cheap_fake_trainer(bundle):
     assert s["n_splits"] == 10
     rows = result.primary.per_gene_table()
     assert len(rows) == 978 and rows[0]["delta_r"] >= rows[-1]["delta_r"]
+
+
+def test_primary_readout_counts_increased_decreased_and_significant():
+    """The primary readout reports how many genes' r went up, down, and significantly so."""
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    for d in ("results/ptc", "results/ptc_inference"):
+        s = json.load(open(root / d / "organoid_summary.json"))["primary"]
+        rows = json.load(open(root / d / "per_gene_patient_centred.json"))
+        dr = [r["delta_r"] for r in rows]
+        assert s["n_genes_increased"] == sum(x > 0 for x in dr) == 697
+        assert s["n_genes_decreased"] == sum(x < 0 for x in dr) == 271
+        assert s["n_genes_unchanged"] == sum(x == 0 for x in dr) == 10
+        assert s["n_sig_increased"] == sum(r["favours"] == "aligned" for r in rows) == 187
+        assert s["n_sig_decreased"] == sum(r["favours"] == "structure" for r in rows) == 31
+        assert s["n_genes_increased"] + s["n_genes_decreased"] + s["n_genes_unchanged"] == s["n_genes"] == 978

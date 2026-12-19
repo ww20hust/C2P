@@ -106,11 +106,18 @@ Outputs land in `artifacts/ptc/`: JSON summaries, per-gene tables, a training lo
 `organoid_response.png`. The outputs of the full run are committed in
 [`results/ptc/`](results/ptc/):
 
-| Metric (patient-centred) | Value |
+Replacing the structure representation by the aligned one, per-gene correlation r
+(patient-centred readout, 978 genes):
+
+| r | Genes |
 |---|---:|
-| genes significantly better / worse with the aligned token | **187 / 31** |
-| mean / median Δr | **+0.02215 / +0.02409** |
-| median per-gene r, structure → aligned | **0.073 → 0.099** |
+| increased | **697** |
+| decreased | **271** |
+| significantly increased | **187** |
+| significantly decreased | **31** |
+
+(10 genes have r = 0 in both arms. "Significantly" = |Δr| above the seed-noise floor of
+0.0497 and Benjamini–Hochberg q < 0.05.)
 
 The other analyses (four-view alignment, target–indication progression, ADR prediction,
 clinical drug holdout) run on a synthetic cohort with the study's shape:

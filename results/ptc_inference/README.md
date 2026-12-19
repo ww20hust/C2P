@@ -7,15 +7,18 @@ run in [`../ptc/`](../ptc/).
 
 ## Headline: patient-centred change (primary readout)
 
-| Metric | Inference | Training run (`../ptc/`) |
+Replacing the structure representation by the aligned one, per-gene correlation r
+(978 genes, 20 splits):
+
+| r | Inference | Training run (`../ptc/`) |
 |---|---:|---:|
-| seed-noise floor | 0.0497 | 0.0497 |
-| genes favouring the aligned token | 697 / 978 | 697 / 978 |
-| significantly better | **187** | **187** |
-| significantly worse | **31** | **31** |
-| mean Δr | **+0.02216** | +0.02215 |
-| median Δr | **+0.02410** | +0.02409 |
-| median per-gene r, structure → aligned | **0.073 → 0.099** | 0.073 → 0.099 |
+| increased | **697** | 697 |
+| decreased | **271** | 271 |
+| significantly increased | **187** | 187 |
+| significantly decreased | **31** | 31 |
+
+(10 genes have r = 0 in both arms; "significantly" = |Δr| above the seed-noise floor of
+0.0497 and BH q < 0.05.)
 
 Raw-change readout: 515 / 978 favouring aligned, 31 / 17 significant, median r
 0.281 → 0.281 — same counts as the training run.

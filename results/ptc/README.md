@@ -9,16 +9,21 @@ console output of that run; the JSON files are the same files the script writes 
 
 ## Headline: patient-centred change (primary readout)
 
-| Metric | Value |
+Replacing the structure representation by the aligned one, per-gene correlation r
+(978 genes, averaged over the 20 splits):
+
+| r | Genes |
 |---|---:|
-| seed-noise floor (95th percentile of \|Δr\|, structure arm seed 2) | 0.0497 |
-| genes favouring the aligned token (Δr > 0) | 697 / 978 |
-| **significantly better** (Δr > floor, q < 0.05) | **187** |
-| **significantly worse** (Δr < −floor, q < 0.05) | **31** |
-| mean / median Δr | +0.02215 / +0.02409 |
-| median per-gene r, structure → aligned | 0.073 → 0.099 |
-| median r on the 187 better genes, structure → aligned | 0.099 → 0.176 |
-| mean ΔMSE (structure − aligned) | +0.0359 |
+| increased | **697** |
+| decreased | **271** |
+| significantly increased | **187** |
+| significantly decreased | **31** |
+
+- 10 genes have r = 0 in both arms, so 697 + 271 + 10 = 978.
+- "Significantly" = |Δr| above the seed-noise floor of 0.0497 (95th percentile of |Δr|
+  between two seeds of the structure arm) and Benjamini–Hochberg q < 0.05.
+- The full per-gene table (r per arm, Δr, permutation p, BH q, MSE) is in
+  `per_gene_patient_centred.json`.
 
 ## Secondary: raw change
 

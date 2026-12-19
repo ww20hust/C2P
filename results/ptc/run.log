@@ -62,11 +62,11 @@
 [split 19] structure_seed2  valid_pearson=0.1853 epochs= 52 (5.9s)
 
 === patient-centred change (primary) ===
-  noise floor |Δr| 95th pct : 0.0497
-  genes favouring aligned   : 697/978
-  significantly better/worse: 187 / 31
-  mean / median Δr          : +0.02215 / +0.02409
-  median r structure→aligned: 0.073 → 0.099
+  replacing the structure representation by the aligned one:
+    r increased             : 697/978
+    r decreased             : 271/978
+    r significantly increased: 187  (|Δr| > noise floor 0.0497, BH q < 0.05)
+    r significantly decreased: 31
 
 === raw change (secondary) ===
   noise floor |Δr| 95th pct : 0.0224

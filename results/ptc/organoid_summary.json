@@ -11,7 +11,12 @@
     "n_favours_aligned": 187,
     "n_favours_structure": 31,
     "n_genes": 978,
+    "n_genes_decreased": 271,
     "n_genes_favouring_aligned": 697,
+    "n_genes_increased": 697,
+    "n_genes_unchanged": 10,
+    "n_sig_decreased": 31,
+    "n_sig_increased": 187,
     "noise_floor": 0.049723848299742655,
     "readout": "patient-centred"
   },
@@ -26,7 +31,12 @@
     "n_favours_aligned": 31,
     "n_favours_structure": 17,
     "n_genes": 978,
+    "n_genes_decreased": 453,
     "n_genes_favouring_aligned": 515,
+    "n_genes_increased": 515,
+    "n_genes_unchanged": 10,
+    "n_sig_decreased": 17,
+    "n_sig_increased": 31,
     "noise_floor": 0.022361079685802584,
     "readout": "raw"
   }

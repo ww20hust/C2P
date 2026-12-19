@@ -89,11 +89,11 @@ def write_report(
 def print_summary(summary: dict) -> None:
     p, sec = summary["primary"], summary["secondary"]
     print("\n=== patient-centred change (primary) ===")
-    print(f"  noise floor |Δr| 95th pct : {p['noise_floor']:.4f}")
-    print(f"  genes favouring aligned   : {p['n_genes_favouring_aligned']}/{p['n_genes']}")
-    print(f"  significantly better/worse: {p['n_favours_aligned']} / {p['n_favours_structure']}")
-    print(f"  mean / median Δr          : {p['mean_paired_diff']:+.5f} / {p['median_paired_diff']:+.5f}")
-    print(f"  median r structure→aligned: {p['median_corr_structure']:.3f} → {p['median_corr_aligned']:.3f}")
+    print(f"  replacing the structure representation by the aligned one:")
+    print(f"    r increased             : {p['n_genes_increased']}/{p['n_genes']}")
+    print(f"    r decreased             : {p['n_genes_decreased']}/{p['n_genes']}")
+    print(f"    r significantly increased: {p['n_sig_increased']}  (|Δr| > noise floor {p['noise_floor']:.4f}, BH q < 0.05)")
+    print(f"    r significantly decreased: {p['n_sig_decreased']}")
     print("\n=== raw change (secondary) ===")
     print(f"  noise floor |Δr| 95th pct : {sec['noise_floor']:.4f}")
     print(f"  genes favouring aligned   : {sec['n_genes_favouring_aligned']}/{sec['n_genes']}; "

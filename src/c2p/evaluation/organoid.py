@@ -258,7 +258,14 @@ class GeneTestResult:
         return {
             "n_genes": len(self.gene_names),
             "noise_floor": float(self.noise_floor),
+            # r of the aligned vs structure arm, gene by gene: did r increase or decrease
+            "n_genes_increased": int(np.sum(diff > 0)),
+            "n_genes_decreased": int(np.sum(diff < 0)),
+            "n_genes_unchanged": int(np.sum(diff == 0)),
             "n_genes_favouring_aligned": int(np.sum(diff > 0)),
+            # significant: |Δr| above the seed-noise floor and BH q < 0.05
+            "n_sig_increased": n_align,
+            "n_sig_decreased": n_struct,
             "n_favours_aligned": n_align,
             "n_favours_structure": n_struct,
             "median_corr_aligned": float(np.nanmedian(self.corr_aligned)),
