@@ -38,9 +38,10 @@ jobs:
           pip install torch --index-url https://download.pytorch.org/whl/cpu
           pip install -e .
       - name: Run demo on synthetic cohort
-        run: python scripts/run_demo.py --patients 300 --drugs 20 --epochs 3 --out artifacts/ci
+        run: python scripts/run_demo.py --patients 300 --drugs 24 --epochs 3 --out artifacts/ci
       - name: Assert artefacts exist
         run: |
-          test -f artifacts/ci/fig2_similarity.png
-          test -f artifacts/ci/fig4_adr.png
-          test -f artifacts/ci/fig9_holdout.png
+          test -f artifacts/ci/fig2_four_view.png
+          test -f artifacts/ci/fig4_target_indication.png
+          test -f artifacts/ci/fig5_adr.png
+          test -f artifacts/ci/fig10_holdout.png
