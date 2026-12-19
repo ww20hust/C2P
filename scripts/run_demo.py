@@ -24,6 +24,10 @@ reported as the secondary readout.  Genes are tested with a sign-flip
 permutation test over splits and Benjamini-Hochberg FDR, and compared with the
 seed-noise floor.
 
+Trained weights of every split are saved as compact checkpoints under
+``<out>/weights/``; ``scripts/run_demo_inference.py`` reloads them and runs the
+inference-only path without training.
+
 Usage
 -----
     python scripts/run_demo.py                       # all 20 splits, 3 arms
@@ -43,7 +47,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from c2p import figures  # noqa: E402
+from c2p import ptc_report  # noqa: E402
 from c2p.data.ptc_bundle import (  # noqa: E402
     PTC_N_DRUGS,
     PTC_N_GENES,
@@ -54,8 +58,14 @@ from c2p.data.ptc_bundle import (  # noqa: E402
 )
 from c2p.evaluation import organoid as organoid_eval  # noqa: E402
 from c2p.models.organoid import PerturbationDims  # noqa: E402
-from c2p.training.organoid import PTC_ARMS, OrganoidTrainConfig, train_ptc_arm  # noqa: E402
-from c2p.utils import ensure_dir, save_json  # noqa: E402
+from c2p.models.organoid_checkpoint import DEFAULT_RANK, save_checkpoint  # noqa: E402
+from c2p.training.organoid import (  # noqa: E402
+    PTC_ARMS,
+    OrganoidTrainConfig,
+    ptc_initial_state,
+    train_ptc_arm,
+)
+from c2p.utils import ensure_dir  # noqa: E402
 
 
 def parse_args() -> argparse.Namespace:
@@ -69,6 +79,11 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--device", default=None, help="cpu | mps | cuda (default: best available)")
     p.add_argument("--out", default="artifacts/ptc")
     p.add_argument("--threads", type=int, default=0, help="torch CPU threads (0 = default)")
+    p.add_argument("--weights-dir", default=None,
+                   help="where to save the per-split checkpoints (default: <out>/weights)")
+    p.add_argument("--rank", type=int, default=DEFAULT_RANK,
+                   help="rank of the stored low-rank weight updates")
+    p.add_argument("--no-save-weights", action="store_true", help="do not write checkpoints")
     return p.parse_args()
 
 
@@ -94,72 +109,40 @@ def main() -> None:
         epochs=args.epochs, patience=args.patience, batch_size=args.batch_size, lr=args.lr,
         device=args.device,
     )
+    weights_dir = Path(args.weights_dir) if args.weights_dir else out / "weights"
     t_start = time.time()
     per_arm: dict[str, list[dict[str, np.ndarray]]] = {"structure": [], "aligned": [], "structure_seed2": []}
     logs: list[dict] = []
     for s, split in enumerate(splits):
+        split_arms: dict[str, tuple[dict, dict]] = {}
         for arm_key in ("structure", "aligned", "structure_seed2"):
             t0 = time.time()
-            pred, run_info = train_ptc_arm(bundle, arm_key, split, cfg)
+            pred, run_info, state = train_ptc_arm(bundle, arm_key, split, cfg, return_state=True)
             per_arm[arm_key].append(organoid_eval.split_gene_metrics(pred, bundle, split))
             run_info.update({"split": s, "seconds": round(time.time() - t0, 1)})
             logs.append(run_info)
+            if not args.no_save_weights:
+                split_arms[arm_key] = (state, ptc_initial_state(bundle, arm_key))
             print(f"[split {s:2d}] {arm_key:16s} valid_pearson={run_info['best_valid_pearson']:.4f} "
                   f"epochs={run_info['epochs_run']:3d} ({run_info['seconds']}s)", flush=True)
+        if not args.no_save_weights:
+            save_checkpoint(weights_dir / f"split_{s:02d}.npz", split_arms, rank=args.rank)
 
-    arms = {k: organoid_eval.stack_arm_metrics(v) for k, v in per_arm.items()}
-    genes = list(bundle.genes)
-    primary = organoid_eval.gene_contrast(
-        arms["aligned"], arms["structure"], genes, readout="ctr",
-        noise_arm=arms["structure_seed2"],
-    )
-    raw = organoid_eval.gene_contrast(
-        arms["aligned"], arms["structure"], genes, readout="raw",
-        noise_arm=arms["structure_seed2"],
-    )
-
-    summary = {"primary": {"readout": "patient-centred", **primary.summary()},
-               "secondary": {"readout": "raw", **raw.summary()},
-               "n_splits": len(splits)}
-    save_json(summary, out / "organoid_summary.json")
-    save_json(primary.per_gene_table(), out / "per_gene_patient_centred.json")
-    save_json(raw.per_gene_table(), out / "per_gene_raw.json")
-    save_json(logs, out / "training_log.json")
-    save_json({"data": info,
-               "training": {**cfg.__dict__, "arms": {k: {"seed": v[1], "drug_input": v[0]}
-                                                      for k, v in PTC_ARMS.items()},
-                            "stopping_rule": "weights at the stopping epoch (validation Pearson, patience)"},
-               "parameters_aligned_arm": organoid_eval.parameter_table(
-                   PerturbationDims(n_genes=PTC_N_GENES, drug_dim=128)),
-               "parameters_structure_arm": organoid_eval.parameter_table(
-                   PerturbationDims(n_genes=PTC_N_GENES, drug_dim=512))},
-              out / "run_manifest.json")
-
-    figures.figure_organoid(
-        {
-            "corr_structure": primary.corr_structure,
-            "corr_aligned": primary.corr_aligned,
-            "diff": primary.diff,
-            "gene_names": primary.gene_names,
-            "favours_aligned": primary.favours_aligned,
-            "favours_structure": primary.favours_structure,
-            "noise_floor": primary.noise_floor,
-        },
-        str(out / "organoid_response.png"),
-    )
-
-    p, sec = summary["primary"], summary["secondary"]
-    print("\n=== patient-centred change (primary) ===")
-    print(f"  noise floor |Δr| 95th pct : {p['noise_floor']:.4f}")
-    print(f"  genes favouring aligned   : {p['n_genes_favouring_aligned']}/{p['n_genes']}")
-    print(f"  significantly better/worse: {p['n_favours_aligned']} / {p['n_favours_structure']}")
-    print(f"  mean / median Δr          : {p['mean_paired_diff']:+.5f} / {p['median_paired_diff']:+.5f}")
-    print(f"  median r structure→aligned: {p['median_corr_structure']:.3f} → {p['median_corr_aligned']:.3f}")
-    print("\n=== raw change (secondary) ===")
-    print(f"  noise floor |Δr| 95th pct : {sec['noise_floor']:.4f}")
-    print(f"  genes favouring aligned   : {sec['n_genes_favouring_aligned']}/{sec['n_genes']}; "
-          f"significant better/worse: {sec['n_favours_aligned']} / {sec['n_favours_structure']}")
-    print(f"  median r structure→aligned: {sec['median_corr_structure']:.3f} → {sec['median_corr_aligned']:.3f}")
+    summary, primary, raw = ptc_report.build_report(per_arm, bundle)
+    manifest = {
+        "data": info,
+        "training": {**cfg.__dict__, "arms": {k: {"seed": v[1], "drug_input": v[0]}
+                                               for k, v in PTC_ARMS.items()},
+                     "stopping_rule": "weights at the stopping epoch (validation Pearson, patience)"},
+        "parameters_aligned_arm": organoid_eval.parameter_table(
+            PerturbationDims(n_genes=PTC_N_GENES, drug_dim=128)),
+        "parameters_structure_arm": organoid_eval.parameter_table(
+            PerturbationDims(n_genes=PTC_N_GENES, drug_dim=512)),
+        "weights": {"dir": str(weights_dir) if not args.no_save_weights else None,
+                    "rank": args.rank, "files": len(splits) if not args.no_save_weights else 0},
+    }
+    ptc_report.write_report(out, summary, primary, raw, logs=logs, manifest=manifest)
+    ptc_report.print_summary(summary)
     print(f"\n[c2p] wrote {out} in {time.time() - t_start:.0f}s")
 
 

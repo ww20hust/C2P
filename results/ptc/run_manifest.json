@@ -40,16 +40,21 @@
         "seed": 2026
       }
     },
-    "arms_run": 60,
     "batch_size": 16,
-    "device": "cuda (NVIDIA A100)",
+    "device": "cuda",
     "epochs": 100,
     "lr": 0.0001,
-    "n_splits": 20,
     "patience": 10,
+    "restore_best": true,
+    "seed": 0,
     "stopping_rule": "weights at the stopping epoch (validation Pearson, patience)",
     "w_cos": 1.0,
     "w_mse": 1.0,
     "weight_decay": 0.0
+  },
+  "weights": {
+    "dir": "weights/ptc",
+    "files": 20,
+    "rank": 64
   }
 }

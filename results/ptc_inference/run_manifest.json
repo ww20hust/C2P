@@ -1,0 +1,20 @@
+{
+  "data": {
+    "n_drugs": 39,
+    "n_genes": 978,
+    "n_patients": 26,
+    "n_rows": 313,
+    "patients_per_cohort": {
+      "BLCA": 3,
+      "LUAD": 3,
+      "TNBC": 20
+    }
+  },
+  "mode": "inference",
+  "training": "none (weights loaded from checkpoints)",
+  "weights": {
+    "dir": "weights/ptc",
+    "files": 20,
+    "rank": 64
+  }
+}

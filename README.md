@@ -52,11 +52,14 @@ C2P/
 │   ├── figures.py            figure rendering from analysis output
 │   └── config.py             YAML config with ${interpolation}
 ├── scripts/
-│   ├── run_demo.py           PTC organoid demo on the bundled public data
-│   └── run_synthetic.py      synthetic-cohort walkthrough of the other analyses
+│   ├── run_demo.py             PTC organoid demo, train and test
+│   ├── run_demo_inference.py   PTC organoid demo, inference from saved weights
+│   └── run_synthetic.py        synthetic-cohort walkthrough of the other analyses
 ├── data/ptc/                 bundled PTC inputs (313 obs, 26 patients, 39 drugs, 978 genes)
 │                             + the 20 frozen splits used by run_demo.py
-├── results/ptc/              demo outputs (summary, per-gene tables, figure, log)
+├── weights/ptc/              trained checkpoints (20 splits × 3 arms) for the inference demo
+├── results/ptc/              demo outputs of the training run (summary, per-gene tables, figure, log)
+├── results/ptc_inference/    demo outputs of the inference path (from weights/ptc/)
 ├── configs/config.yaml       paths, hyperparameters, demo settings
 ├── docs/                     method notes, data guide, results map
 └── tests/                    unit + integration tests
@@ -80,9 +83,15 @@ after treatment, are public data, so we include the analysis of this part as the
 demo. The prepared inputs and provenance notes are in [`data/ptc/`](data/ptc/); no download
 is needed.
 
+Two ways to reproduce the same result:
+
 ```bash
-python scripts/run_demo.py                          # full run (20 splits × 3 arms)
+# 1) train and test: train all 20 splits × 3 arms from scratch
+python scripts/run_demo.py                          # also saves the trained weights to artifacts/ptc/weights/
 python scripts/run_demo.py --splits 3 --epochs 15   # quick trial run (~1 min)
+
+# 2) inference from saved weights: no training, reload weights/ptc/ and score the test rows
+python scripts/run_demo_inference.py                # ~1 min on CPU; writes artifacts/ptc_inference/
 ```
 
 For each split, two arms are trained through the same sliding-window cross-attention
@@ -90,7 +99,8 @@ head — `structure` (structure-only drug vector) and `aligned` (aligned structu
 perturbation drug token) — plus a second-seed `structure` arm that gives the empirical
 seed-noise floor. Per gene, Pearson r is computed on held-out rows between predicted and
 observed drug-induced changes (patient-centred readout primary, raw change secondary),
-with a sign-flip permutation test and Benjamini–Hochberg FDR.
+with a sign-flip permutation test and Benjamini–Hochberg FDR. The inference path uses
+the same scoring on the heads saved by the training path.
 
 Outputs land in `artifacts/ptc/`: JSON summaries, per-gene tables, a training log and
 `organoid_response.png`. The outputs of the full run are committed in

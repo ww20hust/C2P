@@ -19,8 +19,10 @@ checkpoints/
 *.npz
 *.parquet
 *.h5ad
-# the prepared PTC input bundle ships with the repository so the demo runs out of the box
+# the prepared PTC input bundle and the trained checkpoints ship with the repository so
+# the demo runs out of the box
 !data/ptc/*.npz
+!weights/ptc/*.npz
 
 # Notebooks
 .ipynb_checkpoints/

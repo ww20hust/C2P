@@ -62,6 +62,9 @@ PIK3C3 (full 978-gene table in `per_gene_patient_centred.json`).
   epochs, patience 10 on validation mean per-row Pearson r; weights at the stopping epoch.
 - Statistics: sign-flip permutation over the 20 splits (10,000 sign vectors), Benjamini–Hochberg
   FDR across 978 genes, seed-noise floor = 95th percentile of |Δr_noise|.
+- Saved weights: `weights/ptc/split_XX.npz` (rank-64 low-rank updates of the seeded
+  initial heads, fp16; ≈9.5 MB per split). `scripts/run_demo_inference.py` reloads them and
+  reproduces these numbers without training; its outputs are in `results/ptc_inference/`.
 
 ## Re-running
 

@@ -31,5 +31,9 @@ data/
         └── outcomes.parquet
 ```
 
+`weights/ptc/` ships with the repository: one compact checkpoint per split
+(`split_XX.npz`, ≈2.5 MB each) holding the trained perturbation heads of the three arms,
+for the inference-only demo (`scripts/run_demo_inference.py`).
+
 `data/raw/` is not committed. The synthetic walkthrough (`scripts/run_synthetic.py`)
 does not need it.

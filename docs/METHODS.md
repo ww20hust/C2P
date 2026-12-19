@@ -183,6 +183,16 @@ The random row holdout is a completion setting — the same patient and drug may
 training and test — so it measures interpolation within the observed patient and drug
 panels, not extrapolation to new drugs or new patients.
 
+**Saved weights and the inference path.** `scripts/run_demo.py` stores the trained head of
+every split × arm as `weights/…/split_XX.npz`. A head has 63.5 M parameters but is
+fine-tuned from a seeded initialisation by an update whose singular values decay quickly,
+so the five large weight matrices are stored as rank-16 factors of `W − W_init` (fp16)
+and the remaining tensors directly (fp16/fp32); a checkpoint is ≈2.5 MB per split instead
+of ≈250 MB. `W_init` is rebuilt on load from the arm's seed and checked against a SHA-256
+fingerprint recorded in the checkpoint. `scripts/run_demo_inference.py` decodes the
+checkpoints, predicts all 313 rows and runs the identical scoring — no training. The
+low-rank storage changes per-gene r by at most ≈1e-3 relative to the fp32 trained head.
+
 ## 7. Statistics
 
 | Test | Used for | Implementation |

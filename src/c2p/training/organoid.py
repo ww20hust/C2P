@@ -174,13 +174,34 @@ def predict_delta(
     return np.concatenate(out) if out else np.empty((0, 0))
 
 
+def ptc_arm_dims(bundle, arm: str) -> PerturbationDims:
+    """Model dimensions for a PTC arm (cell state, drug vector, genes)."""
+    source, _ = PTC_ARMS[arm]
+    return PerturbationDims(
+        cell_dim=bundle.Ec_unq.shape[1], drug_dim=getattr(bundle, source).shape[1],
+        n_genes=bundle.Y.shape[1], dropout=0.0, attn_dropout=0.0,
+    )
+
+
+def ptc_initial_state(bundle, arm: str) -> dict[str, torch.Tensor]:
+    """Seeded initial weights of a PTC arm (the starting point of fine-tuning)."""
+    from ..utils import set_seed
+
+    _, seed = PTC_ARMS[arm]
+    dims = ptc_arm_dims(bundle, arm)
+    set_seed(seed)
+    model = SlidingWindowPerturbationModel(dims)
+    return {k: v.detach().float().cpu().clone() for k, v in model.state_dict().items()}
+
+
 def train_ptc_arm(
     bundle,
     arm: str,
     split: dict,
     cfg: OrganoidTrainConfig | None = None,
     progress=None,
-) -> tuple[np.ndarray, dict]:
+    return_state: bool = False,
+):
     """Train one PTC arm on one split and predict all 313 rows.
 
     ``arm`` is one of :data:`PTC_ARMS`: ``structure`` (structure-only drug
@@ -202,19 +223,12 @@ def train_ptc_arm(
     source, seed = PTC_ARMS[arm]
     drug_table = getattr(bundle, source)                     # (n_drugs, d_drug)
     drug_dim = drug_table.shape[1]
-    dims = PerturbationDims(
-        cell_dim=bundle.Ec_unq.shape[1], drug_dim=drug_dim, n_genes=bundle.Y.shape[1],
-        dropout=0.0, attn_dropout=0.0,
-    )
-    if cfg.architecture == "concat":
-        from dataclasses import replace
-
-        dims = replace(dims, hidden=512, dropout=0.2)
-    # Seed before construction so the head's initialisation is reproducible.
+    # Seed before construction so the head's initialisation is reproducible
+    # (seed -> initialisation -> per-epoch shuffle -> validation draw).
     from ..utils import set_seed
 
     set_seed(seed)
-    model = build_model(cfg, dims)
+    model = build_model(cfg, ptc_arm_dims(bundle, arm))
 
     cell_t = torch.as_tensor(bundle.Ec_unq[bundle.patient], dtype=torch.float32)
     drug_t = torch.as_tensor(drug_table[bundle.drug], dtype=torch.float32)
@@ -237,7 +251,21 @@ def train_ptc_arm(
         "n_train": int(len(split["train"])), "n_valid": int(len(split["valid"])),
         "n_test": int(len(split["test"])),
     }
+    if return_state:
+        state = {k: v.detach().float().cpu().clone() for k, v in out["model"].state_dict().items()}
+        return pred_all, info, state
     return pred_all, info
+
+
+def predict_ptc_with_state(bundle, arm: str, state: dict[str, torch.Tensor], cfg: OrganoidTrainConfig | None = None) -> np.ndarray:
+    """Predict all 313 rows with a PTC arm rebuilt from a trained state dict."""
+    cfg = cfg or OrganoidTrainConfig()
+    model = SlidingWindowPerturbationModel(ptc_arm_dims(bundle, arm))
+    model.load_state_dict(state)
+    source, _ = PTC_ARMS[arm]
+    cell_t = torch.as_tensor(bundle.Ec_unq[bundle.patient], dtype=torch.float32)
+    drug_t = torch.as_tensor(getattr(bundle, source)[bundle.drug], dtype=torch.float32)
+    return predict_expression(model, cell_t, drug_t, cfg)
 
 
 @torch.no_grad()

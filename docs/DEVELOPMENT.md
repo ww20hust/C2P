@@ -19,16 +19,25 @@ leakage guards, token aggregation, causal masking and a short alignment run.
 ## Demo
 
 ```bash
-python scripts/run_demo.py --splits 3 --epochs 15 --out /tmp/c2p-ptc   # PTC, quick trial
-python scripts/run_demo.py --out artifacts/ptc                          # PTC, full 20 splits x 3 arms
+# train and test (saves compact checkpoints to <out>/weights/split_XX.npz)
+python scripts/run_demo.py --splits 3 --epochs 15 --out /tmp/c2p-ptc   # quick trial
+python scripts/run_demo.py --out artifacts/ptc                          # full 20 splits x 3 arms
+
+# inference from saved weights (no training)
+python scripts/run_demo_inference.py --weights weights/ptc --out /tmp/c2p-infer
+
+# synthetic walkthrough of the other analyses
 python scripts/run_synthetic.py --patients 400 --drugs 20 --epochs 3 --out /tmp/c2p-demo
 ```
 
-`run_demo.py` trains on the bundled PTC data (`data/ptc/`) and writes the demo outputs
-(the committed copy of a full run is in `results/ptc/`);
-`run_synthetic.py` walks through the other analyses on a synthetic cohort. `pytest`
-includes a PTC bundle test that checks the frozen splits regenerate exactly from the seed
-rule and that the patient-centred readout zeroes a drug-blind predictor.
+`run_demo.py` trains on the bundled PTC data (`data/ptc/`), writes the demo outputs and
+saves one checkpoint per split under `<out>/weights/`; `run_demo_inference.py` reloads
+the shipped checkpoints (`weights/ptc/`) and reproduces the same outputs without
+training. Both share `c2p.ptc_report` for scoring and reporting. The committed copy of a
+full training run is in `results/ptc/`; `run_synthetic.py` walks through the other
+analyses on a synthetic cohort. `pytest` includes PTC bundle and checkpoint tests
+(frozen-split regeneration, patient-centring regression, checkpoint round-trip and the
+initial-weight fingerprint guard).
 
 ## Layout conventions
 
