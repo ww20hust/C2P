@@ -212,11 +212,12 @@ download:
 | Input | Dimension | Source |
 |---|---|---|
 | Cell state | 1280 | UCE-LoRA embedding of the patient's control profile, L2-normalised, one per patient (TNBC repeats averaged and re-normalised) |
-| Drug vector | 512 (structure) / 128 (aligned) | `Ed512`: structure-only embedding; `Ed128`: aligned structure ⊕ perturbation token, L2-normalised |
+| Drug vector, structure-only | fixed embedding (`Ed512` in the bundle) | `Ed512`: structure-only embedding, L2-normalised |
+| Drug vector, aligned | 128 (`Ed128` in the bundle) | `Ed128`: aligned structure ⊕ perturbation token, L2-normalised |
 
-Both are supplied as inputs and are not trained. The aligned 128-d token is lifted to the
-512-d working width by one `Linear`; the structure-only 512-d vector enters at that width
-without projection, so the two arms share the same sliding-window head.
+Both are supplied as inputs and are not trained. The aligned token is lifted to the head's
+working width by one `Linear`; the structure-only vector enters at that width directly, so
+the two arms share the same sliding-window head.
 
 `c2p.data.organoid_ptc.load_ptc_observations()` is a separate loader for the raw
 Figshare expression matrices (LUAD/BLCA/TNBC cohorts) when rebuilding the bundle from the

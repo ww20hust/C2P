@@ -24,7 +24,7 @@ python scripts/run_demo.py --out artifacts/ptc                          # PTC, f
 python scripts/run_synthetic.py --patients 400 --drugs 20 --epochs 3 --out /tmp/c2p-demo
 ```
 
-`run_demo.py` trains on the bundled PTC data (`data/ptc/`) and writes the Fig. 6 outputs
+`run_demo.py` trains on the bundled PTC data (`data/ptc/`) and writes the demo outputs
 (the committed copy of a full run is in `results/ptc/`);
 `run_synthetic.py` walks through the other analyses on a synthetic cohort. `pytest`
 includes a PTC bundle test that checks the frozen splits regenerate exactly from the seed

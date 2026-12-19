@@ -65,7 +65,7 @@ adr:
   auroc_threshold: 0.6
 
 organoid:
-  # PTC protocol (Fig. 6): scripts/run_demo.py reads data/ptc/ptc_inputs.npz
+  # PTC organoid demo: scripts/run_demo.py reads data/ptc/ptc_inputs.npz
   bundle: data/ptc/ptc_inputs.npz
   splits: data/ptc/splits.json
   n_splits: 20

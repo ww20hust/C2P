@@ -74,11 +74,11 @@ class PerturbationDims:
         return self.cell_windows * self.attn_dim
 
     def structure_only(self) -> "PerturbationDims":
-        """Same head for the structure-only arm: a 512-d drug input.
+        """Same head for the structure-only arm.
 
-        The aligned token is 128-d and projected to the working width; the
-        structure-only arm is a 512-d embedding supplied at that width, so the
-        two arms share the same head and differ only in the drug input.
+        The aligned token is projected to the working width; the structure-only
+        arm is a fixed structure embedding supplied at that width, so the two
+        arms share the same head and differ only in the drug input.
         """
         from dataclasses import replace
 
@@ -103,15 +103,15 @@ class SlidingWindowPerturbationModel(nn.Module):
     """Predict gene expression from a cell state conditioned on a drug vector.
 
     The drug input width is set by ``PerturbationDims.drug_dim``: the aligned
-    token is 128-d (projected to the 512-d working width) and the structure-only
-    arm is a 512-d embedding passed in at that width, so the two arms share the
-    same head and differ only in the drug input, as in the ablation.
+    token is projected to the working width and the structure-only arm is a
+    fixed structure embedding passed in at that width, so the two arms share
+    the same head and differ only in the drug input, as in the ablation.
 
     Shapes for the default configuration:
 
     ================  ==========================
     cell input        (B, 1280)
-    drug input        (B, 128) or (B, 512) for structure-only
+    drug input        (B, drug_dim)
     drug projection   (B, 512)
     cell windows      (B, 79, 32)
     drug windows      (B, 31, 32)
@@ -125,8 +125,8 @@ class SlidingWindowPerturbationModel(nn.Module):
     def __init__(self, dims: PerturbationDims | None = None):
         super().__init__()
         self.dims = dims = dims or PerturbationDims()
-        # The aligned 128-d token is projected to the 512-d working width; the
-        # structure-only 512-d embedding already has that width and enters as is.
+        # The aligned token is projected to the working width; the structure-only
+        # embedding already has that width and enters as is.
         self.drug_proj = (
             nn.Identity() if dims.drug_dim == dims.work_dim
             else nn.Linear(dims.drug_dim, dims.work_dim)

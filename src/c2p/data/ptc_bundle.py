@@ -1,7 +1,7 @@
 """Compact PTC (patient-derived tumour cell) bundle and its frozen train/validation/test splits.
 
 The bundle ``data/ptc/ptc_inputs.npz`` holds the 313 (patient, drug) observations used
-in the organoid / PTC transcriptional-response analysis (Fig. 6):
+in the PTC organoid transcriptional-response analysis:
 
 =============  ==============  ===========================================================
 key            shape           meaning
@@ -9,7 +9,7 @@ key            shape           meaning
 ``Y``          313 x 978       perturbed expression, log2(x + 1)
 ``C_unq``      26 x 978        control (untreated) expression per patient, log2(x + 1)
 ``Ec_unq``     26 x 1280       frozen UCE-LoRA embedding of each patient's control sample
-``Ed512``      39 x 512        structure-only drug vector
+``Ed512``      39 x 512        structure-only drug vector (key name in the npz)
 ``Ed128``      39 x 128        aligned structure + perturbation drug token
 ``patient``    313             row -> patient index
 ``drug``       313             row -> drug index
@@ -20,7 +20,7 @@ key            shape           meaning
 
 Composition: LUAD 3 cell lines x 39 drugs = 117 rows; BLCA 3 x 39 = 117; TNBC 20 patients
 x 4 drugs (one paclitaxel row missing) = 79; total 313.  The aligned token is 128-d and
-the structure-only vector 512-d; both are fixed inputs to the perturbation head.
+the structure-only vector; both are fixed inputs to the perturbation head.
 
 Splits
 ------
@@ -104,7 +104,7 @@ class PTCBundle:
 
     @property
     def drug_structure(self) -> np.ndarray:
-        """(313, 512) structure-only drug vector of each row's drug."""
+        """Structure-only drug vector of each row's drug."""
         return self.Ed512[self.drug]
 
     def summary(self) -> dict:

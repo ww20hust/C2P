@@ -93,11 +93,11 @@ drug holdouts, Table 1 pan-cancer mortality.
   tensors, so any pretrained embedding can be substituted. The model is
   `models.organoid.SlidingWindowPerturbationModel`: cell windows as queries, drug windows as
   keys/values, 5056-d fusion, 978 outputs, 63.57 M parameters of which the drug side is
-  ~0.1%. The structural-only arm is a 512-d embedding presented at the same input width
-  (`PerturbationDims.structure_only()`).
+  ~0.1%. The structure-only arm is a fixed structure embedding presented at the same
+  input width (`PerturbationDims.structure_only()`).
 - Organoid evaluation is patient-centred with offsets taken from each patient's training
   rows, on both the predicted and observed side, so a drug-blind model scores zero. The
   bundled PTC inputs (`data/ptc/ptc_inputs.npz`: control and perturbed expression, control
   UCE-LoRA embeddings, structure-only and aligned drug vectors) and the 20 frozen splits
-  ship with the repository, so `scripts/run_demo.py` runs the full Fig. 6 protocol without
+  ship with the repository, so `scripts/run_demo.py` runs the full organoid protocol without
   a download.

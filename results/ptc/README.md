@@ -1,8 +1,11 @@
-# Reproduced PTC results (Figure 6)
+# PTC organoid demo — outputs
 
-Output of `python scripts/run_demo.py` on the bundled PTC data (`data/ptc/`), 20 splits ×
-3 arms, run on one NVIDIA A100 (about 3 minutes). `run.log` is the console output of that
-run; the JSON files are the same files the script writes to `artifacts/ptc/`.
+Drug-perturbation transcriptomes of patient-derived tumour cells (PTC), measured before
+and after treatment, are public data; the analysis of this part is included as the runnable
+demo. These files are the output of `python scripts/run_demo.py` on the bundled PTC data
+(`data/ptc/`), 20 splits × 3 arms (about 3 minutes on one NVIDIA A100). `run.log` is the
+console output of that run; the JSON files are the same files the script writes to
+`artifacts/ptc/`.
 
 ## Headline: patient-centred change (primary readout)
 
@@ -45,16 +48,16 @@ PIK3C3 (full 978-gene table in `per_gene_patient_centred.json`).
 | `per_gene_raw.json` | same for the secondary readout |
 | `training_log.json` | per split × arm: validation Pearson, epochs run, seconds |
 | `run_manifest.json` | data summary, training protocol (arms, seeds, stopping rule), parameter counts |
-| `fig6_organoid.png` | Figure 6: a parity scatter, b Δr vs mean r with noise floor, c Δr distribution, d top genes |
+| `organoid_response.png` | 4 panels: (a) per-gene parity scatter, (b) Δr vs mean r with the noise floor, (c) Δr distribution, (d) top genes favouring the aligned token |
 | `run.log` | console output of the run |
 
 ## Protocol (as run)
 
 - 313 (patient, drug) observations; 26 patients (3 LUAD, 3 BLCA, 20 TNBC); 39 drugs; 978 genes.
 - 20 random 20% row hold-outs (225 train / 25 validation / 63 test), frozen in `data/ptc/splits.json`.
-- Arms through the same `SlidingWindowPerturbationModel` (63.57 M parameters; 63.50 M for the
-  512-d structure arm): `structure` = `Ed512` (seed 1), `aligned` = `Ed128` (seed 1),
-  `structure_seed2` = `Ed512` (seed 2026, noise floor).
+- Arms through the same `SlidingWindowPerturbationModel`: `structure` = structure-only drug
+  vector (seed 1), `aligned` = aligned structure + perturbation drug token (seed 1),
+  `structure_seed2` = structure-only vector, seed 2026 (noise floor).
 - Loss `MSE(prediction, Y) + (1 − cos(Δpred, Δtrue))`, Adam lr 1e-4, batch 16, max 100
   epochs, patience 10 on validation mean per-row Pearson r; weights at the stopping epoch.
 - Statistics: sign-flip permutation over the 20 splits (10,000 sign vectors), Benjamini–Hochberg

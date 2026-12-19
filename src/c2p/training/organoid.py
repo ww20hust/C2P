@@ -41,7 +41,7 @@ class OrganoidTrainConfig:
 
 #: Arm name -> (drug-vector source on the bundle, initialisation seed)
 PTC_ARMS = {
-    "structure": ("Ed512", 1),          # 512-d structure-only vector, seed 1
+    "structure": ("Ed512", 1),          # structure-only drug vector, seed 1
     "aligned": ("Ed128", 1),            # 128-d aligned token, seed 1
     "structure_seed2": ("Ed512", 2026), # same structure arm, second seed (noise floor)
 }
@@ -183,7 +183,7 @@ def train_ptc_arm(
 ) -> tuple[np.ndarray, dict]:
     """Train one PTC arm on one split and predict all 313 rows.
 
-    ``arm`` is one of :data:`PTC_ARMS`: ``structure`` (512-d structure-only
+    ``arm`` is one of :data:`PTC_ARMS`: ``structure`` (structure-only drug
     vector, seed 1), ``aligned`` (128-d aligned token, seed 1) or
     ``structure_seed2`` (structure arm re-initialised with seed 2026, used only
     for the empirical seed-noise floor).  The cell state (1280-d control

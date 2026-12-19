@@ -1,19 +1,21 @@
 #!/usr/bin/env python
-"""PTC demo: drug-induced transcriptional responses in patient-derived tumour cells.
+"""PTC organoid demo: drug-induced transcriptional responses in patient-derived tumour cells.
 
-Runs the organoid / PTC analysis (Figure 6) end-to-end on the bundled PTC data
-(``data/ptc/ptc_inputs.npz``): 313 (patient, drug) observations from 26 patients
-and 39 drugs over 978 L1000 landmark genes.
+Drug-perturbation transcriptomes of PTC, measured before and after treatment, are
+public data, so this analysis is included as the runnable demo. It runs end-to-end
+on the bundled PTC data (``data/ptc/ptc_inputs.npz``): 313 (patient, drug)
+observations from 26 patients and 39 drugs over 978 L1000 landmark genes.
 
 For each of 20 random 20% (patient, drug) hold-outs (225 train / 25 validation /
 63 test rows), two arms are trained through the same sliding-window
 cross-attention perturbation head:
 
-  structure   512-d structure-only drug vector (enters at the working width)
-  aligned     128-d aligned structure + perturbation drug token -> Linear(512)
+  structure   structure-only drug vector
+  aligned     aligned structure + perturbation drug token
 
-A third arm re-trains the structure arm with a second seed to measure the
-empirical seed-noise floor.
+Both drug inputs are projected to the same working width inside the head. A third
+arm re-trains the structure arm with a second seed to measure the empirical
+seed-noise floor.
 
 For each gene, Pearson r is computed over the held-out rows between predicted
 and observed drug-induced changes.  The primary readout is patient-centred
@@ -143,7 +145,7 @@ def main() -> None:
             "favours_structure": primary.favours_structure,
             "noise_floor": primary.noise_floor,
         },
-        str(out / "fig6_organoid.png"),
+        str(out / "organoid_response.png"),
     )
 
     p, sec = summary["primary"], summary["secondary"]

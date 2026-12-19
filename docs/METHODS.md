@@ -128,7 +128,7 @@ covers ≥ 10 positive drugs for it. Comparisons across the three representation
 HLTs shared by all three; the Friedman test gives average ranks and the Nemenyi /
 Bonferroni–Dunn critical differences are computed from the studentised range.
 
-## 6. Organoid response model (PTC, Figure 6)
+## 6. Organoid response model (PTC)
 
 The model maps a patient's baseline state and one drug to that patient's expression of 978
 landmark genes after exposure. Inputs are the frozen 1,280-d UCE-LoRA control embedding
@@ -136,9 +136,10 @@ landmark genes after exposure. Inputs are the frozen 1,280-d UCE-LoRA control em
 predicted change is `Δ = prediction − control`.
 
 **Two arms, one head.** The same `SlidingWindowPerturbationModel` is trained twice per
-split: with the 512-d structure-only drug vector (`Ed512`, entering at the working width
-without projection) and with the 128-d aligned token (`Ed128`, lifted to 512 by one
-`Linear`). Everything else is identical.
+split: with the structure-only drug vector and with the aligned structure + perturbation
+drug token. Both are fixed inputs; the aligned token is projected to the head's working
+width by one `Linear`, and the structure-only vector enters at that width directly.
+Everything else is identical.
 
 Interaction is windowed cross-attention: the cell state is unfolded into 79 overlapping
 windows (window 32, stride 16) acting as queries; the drug vector is unfolded into 31

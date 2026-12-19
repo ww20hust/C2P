@@ -45,18 +45,18 @@ C2P/
 │   │   ├── clinical.py       patient-only vs drug-informed outcome models
 │   │   ├── adverse_reactions.py  multi-output MLP for MedDRA HLT prediction
 │   │   ├── target_indication.py  target + indication (+ genetic-support text) progression model
-│   │   └── organoid.py       sliding-window cross-attention response model (Fig. 6)
+│   │   └── organoid.py       sliding-window cross-attention perturbation-response model
 │   ├── training/             alignment and clinical training loops
 │   ├── evaluation/           one module per results section (Figs 2–10, Table 1)
 │   ├── metrics.py            AUROC/AUPR/R²/MAE/Brier, retrieval, purity, statistics
 │   ├── figures.py            figure rendering from analysis output
 │   └── config.py             YAML config with ${interpolation}
 ├── scripts/
-│   ├── run_demo.py           PTC demo: Fig. 6 end-to-end on the bundled PTC data
+│   ├── run_demo.py           PTC organoid demo on the bundled public data
 │   └── run_synthetic.py      synthetic-cohort walkthrough of the other analyses
 ├── data/ptc/                 bundled PTC inputs (313 obs, 26 patients, 39 drugs, 978 genes)
 │                             + the 20 frozen splits used by run_demo.py
-├── results/ptc/              reproduced Fig. 6 outputs (summary, per-gene tables, figure, log)
+├── results/ptc/              demo outputs (summary, per-gene tables, figure, log)
 ├── configs/config.yaml       paths, hyperparameters, demo settings
 ├── docs/                     method notes, data guide, results map
 └── tests/                    unit + integration tests
@@ -73,42 +73,34 @@ pip install -e .            # add ".[chem]" for RDKit, ".[dev]" for tests
 
 Requires Python ≥ 3.10. CPU is enough for the demo; CUDA/MPS are used automatically.
 
-## Quick start: PTC organoid demo (Fig. 6)
+## Demo: PTC organoid drug-response analysis
 
-The repository ships the prepared PTC input bundle (`data/ptc/ptc_inputs.npz`, 1 MB):
-313 (patient, drug) observations from 26 patients and 39 drugs over 978 L1000 landmark
-genes, with each patient's control expression, the frozen 1,280-d UCE-LoRA control
-embedding, the 512-d structure-only drug vectors and the 128-d aligned drug tokens, plus
-the 20 frozen (patient, drug) hold-out splits. No download is needed.
+Drug-perturbation transcriptomes of patient-derived tumour cells (PTC), measured before and
+after treatment, are public data, so we include the analysis of this part as the runnable
+demo. The prepared inputs and provenance notes are in [`data/ptc/`](data/ptc/); no download
+is needed.
 
 ```bash
-python scripts/run_demo.py                # 20 splits × 3 arms (~25–35 min on CPU, ~15–20 min on Apple GPU)
+python scripts/run_demo.py                          # full run (20 splits × 3 arms)
 python scripts/run_demo.py --splits 3 --epochs 15   # quick trial run (~1 min)
 ```
 
 For each split, two arms are trained through the same sliding-window cross-attention
-head — `structure` (512-d structure-only drug vector) and `aligned` (128-d aligned
-token) — plus a second-seed `structure` arm that gives the empirical seed-noise floor.
-Per gene, Pearson r is computed over the held-out rows between predicted and observed
-drug-induced changes; the primary readout is patient-centred, raw change is secondary.
-Genes are tested with a sign-flip permutation over splits and Benjamini–Hochberg FDR.
+head — `structure` (structure-only drug vector) and `aligned` (aligned structure +
+perturbation drug token) — plus a second-seed `structure` arm that gives the empirical
+seed-noise floor. Per gene, Pearson r is computed on held-out rows between predicted and
+observed drug-induced changes (patient-centred readout primary, raw change secondary),
+with a sign-flip permutation test and Benjamini–Hochberg FDR.
 
-Outputs land in `artifacts/ptc/`: `organoid_summary.json`, `per_gene_patient_centred.json`,
-`per_gene_raw.json`, `training_log.json`, `run_manifest.json` and `fig6_organoid.png`
-(4 panels: parity scatter, Δr vs mean r with the noise floor, Δr distribution, top genes).
+Outputs land in `artifacts/ptc/`: JSON summaries, per-gene tables, a training log and
+`organoid_response.png`. The outputs of the full run are committed in
+[`results/ptc/`](results/ptc/):
 
-The outputs of the full 20-split run are committed in [`results/ptc/`](results/ptc/)
-(one A100, ~3 min). Patient-centred readout:
-
-| Metric | Value |
+| Metric (patient-centred) | Value |
 |---|---:|
-| seed-noise floor | 0.0497 |
-| genes favouring the aligned token | 697 / 978 |
-| significantly better / worse | **187 / 31** |
+| genes significantly better / worse with the aligned token | **187 / 31** |
 | mean / median Δr | **+0.02215 / +0.02409** |
 | median per-gene r, structure → aligned | **0.073 → 0.099** |
-
-Raw-change readout: 515 / 978 favouring aligned, 31 / 17 significant, median r 0.281 → 0.281.
 
 The other analyses (four-view alignment, target–indication progression, ADR prediction,
 clinical drug holdout) run on a synthetic cohort with the study's shape:

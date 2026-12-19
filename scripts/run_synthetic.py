@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 """Synthetic-cohort walkthrough of the alignment, target–indication, ADR and clinical stages.
 
-The PTC / organoid analysis (Fig. 6) runs on the bundled real PTC data through
-``scripts/run_demo.py``.  This script covers the remaining stages on a synthetic
+The PTC / organoid analysis runs on the bundled real PTC data through
+``scripts/run_demo.py``.  This script covers the other stages on a synthetic
 cohort with the study's shape and writes figures + JSON results to the output directory:
 
 1. four-view contrastive alignment of compound structures, protein sequences,
