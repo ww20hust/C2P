@@ -184,14 +184,17 @@ training and test — so it measures interpolation within the observed patient a
 panels, not extrapolation to new drugs or new patients.
 
 **Saved weights and the inference path.** `scripts/run_demo.py` stores the trained head of
-every split × arm as `weights/…/split_XX.npz`. A head has 63.5 M parameters but is
-fine-tuned from a seeded initialisation by an update whose singular values decay quickly,
-so the five large weight matrices are stored as rank-16 factors of `W − W_init` (fp16)
-and the remaining tensors directly (fp16/fp32); a checkpoint is ≈2.5 MB per split instead
-of ≈250 MB. `W_init` is rebuilt on load from the arm's seed and checked against a SHA-256
-fingerprint recorded in the checkpoint. `scripts/run_demo_inference.py` decodes the
-checkpoints, predicts all 313 rows and runs the identical scoring — no training. The
-low-rank storage changes per-gene r by at most ≈1e-3 relative to the fp32 trained head.
+every split × arm as compact checkpoints (default `artifacts/ptc/weights/split_XX.npz`;
+the shipped copy is `weights/ptc/`). A head has 63.5 M parameters but is fine-tuned from a
+seeded initialisation by an update whose singular values decay quickly, so the large
+weight matrices are stored as rank-64 factors of `W − W_init` (fp16) and the remaining
+tensors directly (fp16/fp32); a checkpoint is ≈9.5 MB per split instead of ≈250 MB.
+`W_init` is rebuilt on load from the arm's seed and checked against a SHA-256 fingerprint
+recorded in the checkpoint. `scripts/run_demo_inference.py` decodes the checkpoints,
+predicts all 313 rows and runs the identical scoring — no training. Relative to the fp32
+trained heads, the compact storage leaves the primary-readout gene calls unchanged
+(Δr differs by ≤1.5e-4); on the raw secondary readout the significant counts match
+(31 / 17) with 10 borderline genes flipping at the BH q ≈ 0.05 boundary.
 
 ## 7. Statistics
 
