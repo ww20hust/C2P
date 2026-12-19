@@ -4,10 +4,12 @@
 Runs every analysis stage in the paper's order on the simulator and writes
 figures + JSON results into the configured output directory:
 
-1. contrastive alignment of structure and transcriptome views (Fig. 2)
-2. cross-modal retrieval and MOA neighbourhood purity (Figs 2F, 3E)
-3. population-level ADR prediction across three representations (Fig. 4A-B)
-4. drug-holdout clinical prediction, patient-only vs drug-informed (Figs 6/9)
+1. four-view contrastive alignment of compound structures, protein sequences,
+   compound-perturbed and gene-perturbed profiles (Fig. 2)
+2. cross-view correspondence, retrieval and MOA neighbourhood purity (Figs 2, 3)
+3. target-indication clinical progression, with and without genetic support (Fig. 4)
+4. population-level ADR prediction across three representations (Fig. 5A-B)
+5. drug-holdout clinical prediction, patient-only vs drug-informed (Figs 7/10)
 
 Usage
 -----
@@ -39,7 +41,12 @@ from c2p.evaluation import retrieval_purity as rp_eval  # noqa: E402
 from c2p.models.clinical import build_model_pair  # noqa: E402
 from c2p.models.patient_state import StaticPatientEncoder  # noqa: E402
 from c2p.training.clinical import TrainConfig  # noqa: E402
-from c2p.training.contrastive import AlignmentConfig, align_drug_representation  # noqa: E402
+from c2p.training.contrastive import (  # noqa: E402
+    AlignmentConfig,
+    PerturbationTable,
+    align_perturbation_representation,
+)
+from c2p.evaluation import target_indication as ti_eval  # noqa: E402
 from c2p.utils import ensure_dir, save_json  # noqa: E402
 
 
@@ -78,43 +85,112 @@ def main() -> None:
     )
     table = simulation.make_drug_table(sim_cfg, n_bits=256, n_genes=128)
     rng = np.random.default_rng(demo["seed"])
+    n_compounds = len(table.drugs)
+    n_genes = 24
+    n_profiles = 3
 
-    # ---------------- 1. contrastive alignment (Fig. 2) ----------------
-    profiles = [
-        np.tile(table.transcriptome[i], (3, 1)) + rng.normal(scale=0.05, size=(3, table.transcriptome.shape[1]))
-        for i in range(len(table.drugs))
+    # ---------------- 1. four-view contrastive alignment (Fig. 2) ----------------
+    # Synthetic four-view table. Compounds and genes share a latent code; a
+    # compound's structure and profiles are noisy views of it, a gene's protein
+    # embedding and gene-perturbed profiles are noisy views of the gene latent.
+    latent_c = rng.normal(size=(n_compounds, 16))
+    latent_g = rng.normal(size=(n_genes, 16))
+    structure = (latent_c @ rng.normal(size=(16, table.structure.shape[1])) * 0.5
+                 + rng.normal(scale=0.6, size=(n_compounds, table.structure.shape[1]))).astype(np.float32)
+    protein = (latent_g @ rng.normal(size=(16, 96)) * 0.5 + rng.normal(scale=0.6, size=(n_genes, 96))).astype(np.float32)
+    compound_profiles = [
+        (np.tile(latent_c[i] @ rng.normal(size=(16, 128)) * 0.5, (n_profiles, 1))
+         + rng.normal(scale=0.3, size=(n_profiles, 128))).astype(np.float32)
+        for i in range(n_compounds)
     ]
+    gene_profiles = [
+        (np.tile(latent_g[g] @ rng.normal(size=(16, 128)) * 0.5, (n_profiles, 1))
+         + rng.normal(scale=0.3, size=(n_profiles, 128))).astype(np.float32)
+        for g in range(n_genes)
+    ]
+    # known compound-target pairs: nearest gene latent for each compound
+    sim = latent_c @ latent_g.T
+    edges = np.column_stack([np.arange(n_compounds), np.argmax(sim, axis=1)]).astype(np.int64)
+    ptable = PerturbationTable(
+        compound_structure=structure, compound_profiles=compound_profiles,
+        protein=protein, gene_profiles=gene_profiles, edges=edges,
+    )
     a_cfg = AlignmentConfig(**{**cfg["alignment"], "device": args.device})
     if args.epochs:
         a_cfg.epochs = args.epochs
-    a_cfg.epochs = min(a_cfg.epochs, 20)  # demo-sized
-    model, align_info = align_drug_representation(
-        table.structure, profiles, cfg=a_cfg, out_dir=out / "alignment"
+    a_cfg.epochs = min(a_cfg.epochs, 20)
+    model, align_info = align_perturbation_representation(
+        ptable, cfg=a_cfg, out_dir=out / "alignment"
     )
     import torch
 
     with torch.no_grad():
-        z_s = model.encode_structure(torch.as_tensor(table.structure)).numpy()
-        z_t = model.encode_transcriptome(torch.as_tensor(table.transcriptome)).numpy()
+        z_s = model.encode_structure(torch.as_tensor(structure)).numpy()
+        z_p = model.encode_protein(torch.as_tensor(protein)).numpy()
+        # one embedding per compound / gene: mean over its profiles, re-normalised
+        z_cp = torch.stack([
+            torch.nn.functional.normalize(
+                model.encode_compound_profile(torch.as_tensor(p)).mean(dim=0), dim=0
+            ) for p in compound_profiles
+        ]).numpy()
+        z_gp = torch.stack([
+            torch.nn.functional.normalize(
+                model.encode_gene_profile(torch.as_tensor(p)).mean(dim=0), dim=0
+            ) for p in gene_profiles
+        ]).numpy()
 
-    similarity = align_eval.compare_modalities(
-        table.structure, table.transcriptome, z_s, z_t, n_random=20_000, seed=demo["seed"]
+    # evaluation pairs: structure-to-own-profile for every compound; sequence-to-own-profile
+    # for every gene; compound-target edges from the known pairs
+    struct_prof_pairs = np.column_stack([np.arange(n_compounds), np.arange(n_compounds)])
+    seq_prof_pairs = np.column_stack([np.arange(n_genes), np.arange(n_genes)])
+    four = align_eval.compare_four_views(
+        z_s, z_p, z_cp, z_gp, edges, struct_prof_pairs, seq_prof_pairs,
+        n_random=20_000, seed=demo["seed"],
     )
-    retrieval = rp_eval.cross_modal_retrieval_report(z_s, z_t, ks=tuple(cfg["retrieval"]["ks"]))
-    save_json(similarity.as_dict(), out / "fig2_similarity.json")
+    four_dict = {k: v.as_dict() for k, v in four.items()}
+    save_json(four_dict, out / "fig2_four_view.json")
+    figures.figure_four_view(four_dict, str(out / "fig2_four_view.png"))
+    print("[c2p] four-view alignment: " + ", ".join(
+        f"{k} AUROC={v['auroc']:.3f} matched={v['matched_mean']:.3f}" for k, v in four_dict.items()
+    ))
+
+    # retrieval in both directions (kept for the two-view metrics)
+    retrieval = rp_eval.cross_modal_retrieval_report(z_s, z_cp, ks=tuple(cfg["retrieval"]["ks"]))
     save_json(retrieval.as_dict(), out / "fig2_retrieval.json")
-    figures.figure_similarity(similarity.as_dict(), retrieval.as_dict(), str(out / "fig2_similarity.png"))
-    print(f"[c2p] alignment: matched={similarity.matched_mean:.3f} "
-          f"recall@1={retrieval.structure_to_transcriptome[1]:.2f}")
 
     # ---------------- 2. MOA neighbourhood purity (Fig. 3E) ----------------
     moa = np.array([f"moa_{i % 5}" for i in range(len(table.drugs))])
+    z_compound_token = np.concatenate([z_s, z_cp], axis=1)
     moa_report = rp_eval.moa_neighbourhood_report(
-        np.concatenate([z_s, z_t], axis=1), moa, classes=sorted(set(moa))
+        z_compound_token, moa, classes=sorted(set(moa))
     )
     save_json(moa_report, out / "fig3_moa_purity.json")
 
-    # ---------------- 3. ADR prediction (Fig. 4A-B) ----------------
+    # ---------------- 3. target-indication progression (Fig. 4) ----------------
+    ti = simulation.simulate_target_indication(n_targets=60, n_indications=25, n_pairs=2400, seed=demo["seed"])
+    ti_cfg = ti_eval.ProgressionConfig(n_folds=3, n_seeds=1, epochs=40, hidden=64, batch_size=128)
+    ti_res = ti_eval.evaluate_target_indication(
+        ti["target_repr"], ti["indication_repr"], ti["y"], ti["target_ids"], ti["indication_ids"],
+        ti["supported"], cfg=ti_cfg, model_name="target_indication",
+    )
+    ti_gen = ti_eval.evaluate_target_indication(
+        ti["target_repr"], ti["indication_repr"], ti["y"], ti["target_ids"], ti["indication_ids"],
+        ti["supported"], genetic_text_repr=ti["genetic_text"], cfg=ti_cfg,
+        model_name="target_indication_genetic",
+    )
+    baseline = ti_eval.genetic_support_baseline(ti["y"], ti["supported"])
+    ti_summary = {
+        "genetic_support_baseline": baseline,
+        "target_indication": [r.as_dict() for r in ti_res],
+        "target_indication_genetic": [r.as_dict() for r in ti_gen],
+    }
+    save_json(ti_summary, out / "fig4_target_indication.json")
+    figures.figure_target_indication(ti_summary, str(out / "fig4_target_indication.png"))
+    print("[c2p] target-indication AUROC: " + ", ".join(
+        f"{r.setting}={r.auroc_mean:.3f}" for r in ti_res
+    ) + f"; genetic-only={baseline['auroc']:.3f}")
+
+    # ---------------- 4. ADR prediction (Fig. 5A-B) ----------------
     # Each HLT needs >=10 positive drugs to be evaluable, so the demo needs a
     # drug pool large enough to satisfy that threshold (the paper's 848 HLTs
     # rest on a ~12k-drug pool).
@@ -126,9 +202,9 @@ def main() -> None:
     adr_cfg = adr_eval.ADRConfig(**adr_args)
     adr_cfg.epochs = min(adr_cfg.epochs, 60)
     features = {
-        "integrated": np.concatenate([z_s, z_t], axis=1),
+        "integrated": np.concatenate([z_s, z_cp], axis=1),
         "structure": z_s,
-        "transcriptome": z_t,
+        "transcriptome": z_cp,
     }
     results = [
         adr_eval.cross_validate_adr(
@@ -156,15 +232,15 @@ def main() -> None:
             "bonferroni_dunn_cd": fried.bonferroni_dunn_cd,
         },
     }
-    save_json(adr_summary, out / "fig4_adr.json")
-    figures.figure_adr(adr_summary, str(out / "fig4_adr.png"))
+    save_json(adr_summary, out / "fig5_adr.json")
+    figures.figure_adr(adr_summary, str(out / "fig5_adr.png"))
     print(f"[c2p] ADR mean ranks: {adr_summary['friedman']['average_ranks']}")
 
-    # ---------------- 4. drug-holdout clinical prediction (Figs 6/9) ----------------
+    # ---------------- 5. drug-holdout clinical prediction (Figs 7/10) ----------------
     presc, visits, outcomes = simulation.simulate_longitudinal(sim_cfg, table)
     # Drug tokens come from the *aligned* encoders (structure ⊕ perturbed-cell
     # profile), never from clinical outcomes — this is the paper's construction.
-    drug_tokens = np.concatenate([z_s, z_t], axis=1)
+    drug_tokens = np.concatenate([z_s, z_cp], axis=1)
     drug_tokens = drug_tokens / np.linalg.norm(drug_tokens, axis=1, keepdims=True)
     vocab = {d: i for i, d in enumerate(table.drugs)}
     pids = np.array(sorted(presc.patient_id.unique()))
@@ -189,8 +265,8 @@ def main() -> None:
         )
         holdout_results.append(clin_eval.evaluate_drug_holdout(pair, batch, targets, split, t_cfg))
     summary = clin_eval.summarise_deltas(holdout_results)
-    save_json(summary, out / "fig9_holdout.json")
-    figures.figure_holdout(summary, str(out / "fig9_holdout.png"))
+    save_json(summary, out / "fig10_holdout.json")
+    figures.figure_holdout(summary, str(out / "fig10_holdout.png"))
     print(f"[c2p] holdout mean Δauroc={summary['mean_delta'].get('auroc', float('nan')):+.3f} "
           f"over {len(holdout_results)} drugs")
 

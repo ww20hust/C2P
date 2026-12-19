@@ -62,7 +62,7 @@ def cross_modal_retrieval(
     """Rank gallery items for each query and report recall@k.
 
     ``query[i]`` and ``gallery[i]`` are the matched pair for item ``i``
-    (structure -> RNA-seq or RNA-seq -> structure, Figure 2F).
+    (structure -> profile or profile -> structure, Figure 2g).
     """
     query = np.asarray(query, dtype=np.float64)
     gallery = np.asarray(gallery, dtype=np.float64)
@@ -99,7 +99,7 @@ def neighbourhood_purity(
 def label_purity(
     embeddings: np.ndarray, labels: Sequence[str], target_label: str, k: int = 10
 ) -> tuple[float, int]:
-    """Purity and size of a specific label class (Figure 3F-O)."""
+    """Purity and size of a specific label class (Figure 3f-o)."""
     labels = np.asarray(labels)
     in_class = labels == target_label
     if in_class.sum() == 0:
@@ -157,7 +157,7 @@ def average_precision(y_true: np.ndarray, y_score: np.ndarray) -> float:
 
 
 def aupr_lift(y_true: np.ndarray, y_score: np.ndarray) -> float:
-    """AUPR relative to the positive prevalence (Figure 4D)."""
+    """AUPR relative to the positive prevalence (Figure 5d)."""
     prevalence = float(np.mean(np.asarray(y_true).astype(int)))
     if prevalence in (0.0, 1.0):
         return float("nan")
@@ -187,7 +187,7 @@ def scaled_mae(y_true: np.ndarray, y_pred: np.ndarray, median: float, iqr: float
 
 
 def pearson_per_column(pred: np.ndarray, obs: np.ndarray) -> np.ndarray:
-    """Per-gene Pearson correlation across observations (organoids, Figure 5)."""
+    """Per-gene Pearson correlation across observations (organoids, Figure 6)."""
     pred = np.asarray(pred, dtype=np.float64)
     obs = np.asarray(obs, dtype=np.float64)
     pc = pred - pred.mean(axis=0, keepdims=True)
@@ -201,7 +201,7 @@ def pearson_per_column(pred: np.ndarray, obs: np.ndarray) -> np.ndarray:
 # Statistical comparisons
 # --------------------------------------------------------------------------- #
 def friedman_ranks(scores: np.ndarray) -> tuple[np.ndarray, float, float]:
-    """Friedman test over rows=items, columns=methods (Figure 4B).
+    """Friedman test over rows=items, columns=methods (Figure 5b).
 
     Returns average ranks per method, the Friedman Q statistic and its p-value.
     """
@@ -232,7 +232,7 @@ def bonferroni_dunn_critical_difference(k: int, n: int, alpha: float = 0.05) -> 
 def wilcoxon_paired_pvalues(
     a: np.ndarray, b: np.ndarray, alternative: str = "two-sided"
 ) -> np.ndarray:
-    """Per-column paired Wilcoxon signed-rank p-values (Figure 4E)."""
+    """Per-column paired Wilcoxon signed-rank p-values (Figure 5e)."""
     a = np.asarray(a, dtype=np.float64)
     b = np.asarray(b, dtype=np.float64)
     out = []
@@ -258,7 +258,7 @@ def benjamini_hochberg(pvalues: np.ndarray) -> np.ndarray:
 
 
 def binomial_sign_test(wins: int, n: int) -> float:
-    """Two-sided exact binomial sign test against p=0.5 (win rates, Fig. 9)."""
+    """Two-sided exact binomial sign test against p=0.5 (win rates, Fig. 10)."""
     if n == 0:
         return float("nan")
     return float(stats.binomtest(wins, n, 0.5, alternative="two-sided").pvalue)

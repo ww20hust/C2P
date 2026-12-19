@@ -5,48 +5,69 @@ an evaluation function. Numbers in the manuscript come from the restricted cohor
 functions here implement the same definitions and statistics so the analyses can be rerun
 on the real data.
 
+Figure numbers follow the current manuscript: Fig. 1 framework, Fig. 2 four-view
+alignment, Fig. 3 clinical laboratory alignment and MOA, Fig. 4 target–indication
+progression, Fig. 5 ADR prediction and clinical failure, Fig. 6 organoid response,
+Fig. 7 cancer-treatment outcomes, Fig. 8 ADR toxicity categories (Supplementary Fig. 1 for
+individual ADRs), Fig. 9 ΔPFS regimen stratification, Fig. 10 metabolic/cardiovascular
+drug holdouts, Table 1 pan-cancer mortality.
+
 ## Methods
 
 | Manuscript section | Code |
 |---|---|
 | Study design and data sources | `docs/DATA.md`, `configs/config.yaml` |
-| Contrastive learning of drug representations | `models/contrastive.py`, `training/contrastive.py` |
+| Contrastive learning of drug and target representations (four views) | `models/contrastive.py`, `training/contrastive.py` |
 | Evaluation using patient laboratory-profile changes | `evaluation/clinical_profile.py` |
 | Drug-level adverse reactions and clinical failures | `models/adverse_reactions.py`, `evaluation/adverse_reactions.py` |
 | Patient-derived tumour organoid perturbation prediction | `models/organoid.py`, `evaluation/organoid.py` |
 | Individualized clinical drug response prediction | `models/clinical.py`, `evaluation/clinical_holdout.py` |
-| Immunotherapy outcomes | `evaluation/clinical_holdout.py` (`landmark_curve`) |
+| Cancer treatment outcomes (PFS, OS, ADR windows) | `evaluation/clinical_holdout.py` (`landmark_curve`) |
 | Metabolic and cardiovascular drug-holdout evaluation | `data/holdouts.py`, `evaluation/clinical_holdout.py` (`win_rate_summary`) |
 | Pan-cancer held-out-drug mortality evaluation | `evaluation/clinical_holdout.py` (`evaluate_drug_holdout`, `summarise_deltas`) |
+| Target–indication clinical progression (Methods: four-view alignment analysis) | `models/target_indication.py`, `evaluation/target_indication.py` |
 
 ## Results
 
 | Figure / Table | Analysis | Function |
 |---|---|---|
-| Fig. 2C | matched vs cross-drug cosine similarity | `evaluation.alignment.compare_modalities` |
-| Fig. 2D | cumulative matched vs cross similarity | `evaluation.alignment.cumulative_matched_vs_cross` |
-| Fig. 2E | same drug / same MOA / different MOA similarity | `compare_modalities(..., moa_labels=)` |
-| Fig. 2F | cross-modal retrieval recall@k | `evaluation.retrieval_purity.cross_modal_retrieval_report` |
-| Fig. 3A–C | clinical-profile alignment | `evaluation.clinical_profile.align_drug_and_clinical_profiles` |
-| Fig. 3D | ATC direction groups | `evaluation.clinical_profile.atc_direction_summary` |
-| Fig. 3E–O | MOA neighbourhood purity & enrichment | `evaluation.retrieval_purity.moa_neighbourhood_report` |
-| Fig. 4A | fraction of HLTs with AUROC > 0.6 | `evaluation.adverse_reactions.cross_validate_adr` |
-| Fig. 4B | Friedman ranks + critical differences | `evaluation.adverse_reactions.compare_representations` |
-| Fig. 4C–D | per-HLT AUROC / AUPR lift | `RepresentationResult.auroc`, `.aupr_lift` |
-| Fig. 4E | per-SOC paired Wilcoxon, BH | `evaluation.adverse_reactions.soc_paired_tests` |
-| Fig. 4F | signals per compound by percentile bin | `evaluation.adverse_reactions.percentile_bin_signals` |
-| Fig. 4G | failure-item concordance enrichment | `evaluation.adverse_reactions.failure_concordance_enrichment` |
-| Fig. 5a–d | per-gene organoid correlations | `evaluation.organoid.evaluate_splits`, `sign_flip_gene_tests`, `top_genes`; data via `data.organoid_ptc` |
-| Fig. 6a–c | PFS/OS for held-out combinations | `evaluation.clinical_holdout.evaluate_drug_holdout`, `landmark_curve` |
-| Fig. 7 | ADR AUROC in held-out combinations | `evaluate_drug_holdout` with `task="binary"` |
-| Fig. 8 | ΔPFS regimen stratification | `evaluation.clinical_holdout.regimen_delta_pfs`, `kaplan_meier`, `hazard_ratio_logrank` |
-| Fig. 9 | MMC drug-holdout, 168 + 54 sub-tasks | `evaluate_drug_holdout`, `summarise_deltas`, `win_rate_summary` |
+| Fig. 2a–b | dataset composition; PCA of the four views | input tables in `data/`; `docs/DATA.md` §8 |
+| Fig. 2c | matched vs random cosine similarity (3 comparisons) | `evaluation.alignment.compare_four_views` |
+| Fig. 2d, f | per-cell-line AUROC for the two profile comparisons | `compare_pair(..., cell_line_of_pair=)` |
+| Fig. 2e | matched − random difference, bootstrap CI, Cohen's d | `PairComparison.diff_mean`, `.diff_ci_*`, `.cohens_d` |
+| Fig. 2g | median percentile rank and mean reciprocal rank | `PairComparison.median_percentile_rank`, `.mean_reciprocal_rank` |
+| Fig. 3a–c | clinical-profile alignment | `evaluation.clinical_profile.align_drug_and_clinical_profiles` |
+| Fig. 3d | ATC direction groups | `evaluation.clinical_profile.atc_direction_summary` |
+| Fig. 3e–o | MOA neighbourhood purity & enrichment (7,856-drug pool) | `evaluation.retrieval_purity.moa_neighbourhood_report` |
+| Fig. 4a | relative success (RS) by strategy, three held-out settings | `evaluation.target_indication.relative_success`, `evaluate_target_indication` |
+| Fig. 4b | AUROC, including genetic-support status alone | `genetic_support_baseline`, `evaluate_target_indication` |
+| Fig. 4c–d | success rate within / without genetic support, top 20% | `stratified_success`, `top20_within_supported_vs_all_unsupported` |
+| Fig. 5a | fraction of HLTs with AUROC > 0.6 | `evaluation.adverse_reactions.cross_validate_adr` |
+| Fig. 5b | Friedman ranks + critical differences | `evaluation.adverse_reactions.compare_representations` |
+| Fig. 5c–d | per-HLT AUROC / AUPR lift | `RepresentationResult.auroc`, `.aupr_lift` |
+| Fig. 5e | per-SOC paired Wilcoxon, BH (21 SOCs) | `evaluation.adverse_reactions.soc_paired_tests` |
+| Fig. 5f | signals per compound by percentile bin | `evaluation.adverse_reactions.percentile_bin_signals` |
+| Fig. 5g | failure-item concordance enrichment (HLT, HLGT, SOC matching) | `evaluation.adverse_reactions.failure_concordance_enrichment` |
+| Fig. 6a–d | per-gene organoid correlations | `evaluation.organoid.evaluate_splits`, `sign_flip_gene_tests`, `top_genes`; data via `data.organoid_ptc` |
+| Fig. 7a–b | 6/12-month PFS for held-out immunotherapy regimens; landmark curve | `evaluation.clinical_holdout.evaluate_drug_holdout`, `landmark_curve` |
+| Fig. 7c | 6/12-month OS, pooled eligible held-out treatments | `evaluate_drug_holdout` with OS endpoints |
+| Fig. 7d–h | ADR AUROC across 14/28/56/112-day windows; patient-random vs unseen-treatment | `evaluate_drug_holdout` with `task="binary"` |
+| Fig. 8 | ADR toxicity categories, 13 categories (Supplementary Fig. 1: 39 ADRs) | category aggregation of per-ADR AUROCs |
+| Fig. 9 | ΔPFS regimen stratification | `evaluation.clinical_holdout.regimen_delta_pfs`, `kaplan_meier`, `hazard_ratio_logrank` |
+| Fig. 10 | MMC drug-holdout, 168 + 54 sub-tasks | `evaluate_drug_holdout`, `summarise_deltas`, `win_rate_summary` |
 | Table 1 | pan-cancer mortality per held-out drug | `summarise_deltas` (`overall` row) |
 
 ## Statistical definitions implemented
 
 - **Δ convention**: `drug_informed − patient_only`, sign-corrected per metric so positive
   favours the drug-informed model (`MAE` and `Brier` are negated). See `METRIC_DIRECTION`.
+- **Matched vs random AUROC (Fig. 2)**: pool the cosine similarities of matched pairs
+  (label 1) and random non-matched pairs (label 0); AUROC is the probability a matched
+  pair scores higher.
+- **Cohen's d (Fig. 2e)**: (mean matched − mean random) / pooled SD; bootstrap 95% CI on
+  the difference.
+- **Relative success (RS, Fig. 4)**: success rate of the top-k scored pairs divided by
+  the remaining pairs; k equals the number of genetically supported pairs.
 - **Friedman average rank**: rank methods per HLT (1 = best AUROC), average across the
   HLTs shared by all three representations; Nemenyi and Bonferroni-Dunn critical
   differences at α = 0.05 (`metrics.py`).
@@ -63,14 +84,15 @@ on the real data.
 - The manuscript reports PFS/OS AUROCs; `compute_metrics` implements the same for binary
   milestones (`task="binary"`), while `SurvivalHead` is provided for discrete-time hazard
   modelling at multiple horizons.
-- Transcriptomic view aggregation is a mean over available profiles, matching the Methods
-  wording ("aggregating the resulting embeddings"); the encoders themselves are
-  MLP-based references, and the exact choice of encoder architecture is not specified in
-  the manuscript.
+- Alignment encoders are the reference MLP/sequence-profile heads; the protein-side
+  sequence-similarity graph is an optional `graph` module on `ProteinEncoder` because it
+  depends on the protein–protein similarity graph built from the data.
 - Organoid state in the paper is a frozen 1,280-d pretrained cell representation (UCE-LoRA
   of the control profile) and the drug side a frozen 128-d vector; both are passed in as
-  tensors, so any pretrained embedding can be substituted. The model itself is
+  tensors, so any pretrained embedding can be substituted. The model is
   `models.organoid.SlidingWindowPerturbationModel`: cell windows as queries, drug windows as
-  keys/values, 5056-d fusion, 978 outputs, 63.6 M parameters of which the drug side is ~0.1%.
+  keys/values, 5056-d fusion, 978 outputs, 63.57 M parameters of which the drug side is
+  ~0.1%. The structural-only arm is a 512-d embedding presented at the same input width
+  (`PerturbationDims.structure_only()`).
 - Organoid evaluation is patient-centred with offsets taken from each patient's training
   rows, on both the predicted and observed side, so a drug-blind model scores zero.

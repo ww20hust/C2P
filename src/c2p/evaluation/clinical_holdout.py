@@ -1,5 +1,5 @@
 """Drug-/regimen-holdout evaluation of the virtual-patient models
-(Figures 6-9, Table 1).
+(Figures 7-10, Table 1).
 
 Contract
 --------
@@ -11,9 +11,9 @@ Contract
 * ``win_rate_summary`` gives the sub-task win rates and exact binomial sign
   test used for the MMC analysis (168 continuous / 54 binary cells).
 * ``landmark_curve`` produces the before-/during-treatment AUROC at successive
-  landmarks (Figure 6b).
+  landmarks (Figure 7b).
 * ``regimen_delta_pfs`` produces the paired regimen-risk difference used for
-  the exploratory ΔPFS stratification (Figure 8).
+  the exploratory ΔPFS stratification (Figure 9).
 """
 
 from __future__ import annotations
@@ -101,7 +101,7 @@ def evaluate_drug_holdout(
 
 
 def summarise_deltas(results: list[HoldoutResult]) -> dict:
-    """Mean Δ per metric plus the per-unit deltas (Table 1 / Fig. 9a)."""
+    """Mean Δ per metric plus the per-unit deltas (Table 1 / Fig. 10a)."""
     by_metric: dict[str, list[float]] = {}
     for r in results:
         for k, v in r.delta().items():
@@ -161,7 +161,7 @@ def landmark_curve(
     cfg: TrainConfig,
     seed: int = 0,
 ) -> list[dict]:
-    """AUROC at each landmark for both arms (Figure 6b).
+    """AUROC at each landmark for both arms (Figure 7b).
 
     The caller must supply a ``batch`` whose each patient's visit history is
     already truncated to the landmark being evaluated; we loop over landmarks
@@ -190,7 +190,7 @@ def regimen_delta_pfs(
     treatment_b_tokens: np.ndarray,
     cfg: TrainConfig,
 ) -> np.ndarray:
-    """Paired regimen-risk difference for ΔPFS stratification (Figure 8).
+    """Paired regimen-risk difference for ΔPFS stratification (Figure 9).
 
     The same patient state is scored under two regimens, changing only the drug
     input; ΔPFS = risk(control) - risk(combination), so positive values mean a

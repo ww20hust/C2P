@@ -193,3 +193,50 @@ def simulate_organoids(
             }
             rows.append(row)
     return pd.DataFrame(rows)
+
+
+def simulate_target_indication(
+    n_targets: int = 60,
+    n_indications: int = 25,
+    n_pairs: int = 600,
+    n_supported_frac: float = 0.35,
+    seed: int = 0,
+) -> dict:
+    """Synthetic phase I→launch progression data with the study's structure.
+
+    Each pair is (target, indication) with a binary progression label. Genetic
+    support raises the progression probability, and a latent target-indication
+    compatibility signal lets a model beat the binary genetic-support predictor.
+    Returns embeddings for targets and indications plus a hashed genetic-support
+    text embedding, keyed per pair.
+    """
+    rng = np.random.default_rng(seed)
+    target_repr = rng.normal(size=(n_targets, 16))
+    indication_repr = rng.normal(size=(n_indications, 16))
+    target_ids = rng.integers(0, n_targets, n_pairs)
+    indication_ids = rng.integers(0, n_indications, n_pairs)
+    # target-indication compatibility drives progression
+    compat = np.sum(target_repr[target_ids] * indication_repr[indication_ids], axis=1)
+    compat = (compat - compat.mean()) / (compat.std() + 1e-8)
+    supported = rng.random(n_pairs) < n_supported_frac
+    # target and indication main effects let the unseen-target and
+    # unseen-indication settings carry signal; compatibility drives the pair setting
+    target_eff = rng.normal(scale=1.0, size=n_targets)[target_ids]
+    indication_eff = rng.normal(scale=1.0, size=n_indications)[indication_ids]
+    logit = -2.0 + 1.0 * supported + 1.2 * compat + target_eff + indication_eff
+    y = (rng.random(n_pairs) < 1.0 / (1.0 + np.exp(-logit))).astype(np.float32)
+    genetic_text = np.stack(
+        [
+            (target_repr[t] + indication_repr[i] + rng.normal(scale=0.1, size=16)) * (1.0 if s else 0.0)
+            for t, i, s in zip(target_ids, indication_ids, supported)
+        ]
+    ).astype(np.float32)
+    return {
+        "target_repr": target_repr.astype(np.float32),
+        "indication_repr": indication_repr.astype(np.float32),
+        "target_ids": target_ids,
+        "indication_ids": indication_ids,
+        "y": y,
+        "supported": supported,
+        "genetic_text": genetic_text,
+    }

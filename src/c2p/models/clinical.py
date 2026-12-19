@@ -2,7 +2,7 @@
 
 Both models share the identical patient encoder and training budget; they
 differ only in whether the drug token(s) of the administered regimen are an
-input (Figure 6/7/9 and Methods "Individualized clinical drug response
+input (Figures 7-10 and Methods "Individualized clinical drug response
 prediction"). The patient-only model is therefore the drug-agnostic
 comparator the paper reports every Δ against.
 """

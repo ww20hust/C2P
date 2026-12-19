@@ -4,9 +4,10 @@ This repository ships **no patient-level data**. Everything below is either publ
 access-controlled; this file lists exact sources, licences and the expected on-disk
 format so the pipeline can be pointed at real data.
 
-## 1. Drug-perturbation transcriptomes (public)
+## 1. Perturbation transcriptomes (public)
 
-LINCS L1000, used for the 52,631 RNA-seq profiles of drug-treated cells.
+LINCS L1000 supplies both perturbation-profile views: **28,829 compound-perturbed** and
+**24,092 gene-perturbed** profiles over the five cell lines A375, A549, HT29, MCF7 and PC3.
 
 | Resource | Access |
 |---|---|
@@ -14,21 +15,27 @@ LINCS L1000, used for the 52,631 RNA-seq profiles of drug-treated cells.
 | GEO Phase I — GSE92742 | <https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE92742> |
 | GEO Phase II — GSE70138 | <https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE70138> |
 
-Recommended files from each GEO series: the level-5 (z-scored, moderated z-score)
-matrix restricted to the **978 landmark genes**, plus `GSE*_inst_info.txt`
-(`pert_id`, `pert_iname`, `cell_id`, `pert_time`, `pert_dose`). Drug names used here are
-the `pert_iname` with the paper's normalisation (lowercase, salt stripped).
+Recommended files from each GEO series: the level-5 matrix restricted to the **978
+landmark genes**, plus `GSE*_inst_info.txt` (`pert_id`, `pert_iname`, `pert_type`,
+`cell_id`, `pert_time`, `pert_dose`). `pert_type` separates `trt_cp` (compound-perturbed)
+from `trt_sh` / `trt_sh.cgs` / `trt_oe` (gene-perturbed). Drug names are the `pert_iname`
+with the paper's normalisation (lowercase, salt stripped).
 
-Expected on disk (`configs/config.yaml → data.transcriptome`): an HDF5 file with
+Preprocessing before encoding: replicate signatures are averaged into one profile per
+(compound or gene, cell line); profiles are rank-gauss transformed per cell line; the
+cell line is supplied as an indicator to the perturbation-profile encoder.
+
+Expected on disk (`configs/config.yaml → data.compound_profile` and `data.gene_profile`):
+HDF5 files with
 
 ```
 /genes        (978,)      landmark gene symbols
-/drugs        (n_drugs,)  normalised drug names
-/profiles/<drug>  (n_profiles_i, 978) float32, z-scored
+/entities     (n,)        compounds (or genes)
+/profiles/<entity>  (n_profiles_i, 978) float32, rank-gauss
 ```
 
-`data/drug_names.txt` holds one drug name per line, in the same row order as
-`data.structure`.
+`data/drug_names.txt` and `data/gene_names.txt` hold one name per line in the same row
+order as `data.drug_structure.npy` and `data.protein_esm2.npy`.
 
 ## 2. Molecular structures (mixed licence)
 
@@ -51,8 +58,9 @@ fallback is for tests only, not for the reported results.
 
 ## 3. Mechanism-of-action annotations
 
-Used for the alignment (656 MOA classes) and the neighbourhood-purity analysis
-(Figs 2E, 3E–O).
+Used for the neighbourhood-purity analysis (Fig. 3e–o) and MOA annotation of the compound
+space. The alignment itself uses compound–target pairs, not MOA labels; the paper reports
+the 40 most frequent CLUE MOA classes in the 7,856-drug reference pool.
 
 - Primary: CLUE `pert_info` / `moa` fields from the L1000 metadata.
 - Secondary: ChEMBL `target_dictionary` + `mechanism` tables, or DrugBank
@@ -62,7 +70,7 @@ Expected (`data.moa_labels`): TSV with header `drug\tmoa`, one row per annotated
 
 ## 4. Adverse drug reactions
 
-Used for the HLT-level ADR model (Fig. 4).
+Used for the HLT-level ADR model (Fig. 5).
 
 | Resource | Access |
 |---|---|
@@ -90,8 +98,10 @@ These are **not public** and are available from the corresponding author on reas
 request subject to data-access and privacy requirements:
 
 - **CHAI** — routine longitudinal clinical records used for the laboratory-profile
-  alignment (667 drugs from 406,149 treatment records of 92,511 patients) and the
-  immunotherapy cohorts (5,202 efficacy / 5,805 ADR patients).
+  alignment (667 drugs from 406,149 treatment records of 92,511 patients) and the cancer
+  treatment cohort (efficacy analysis: 5,202 patients, 2,915 in the unseen-treatment test
+  set; ADR analysis: 5,805 patients, 3,256 in the unseen-treatment test set; OS subset:
+  1,554 eligible, 701 in the unseen-treatment test set).
 - **MMC** — National Metabolic Management Center cohort (233,633 patients, 2,230,383
   encounters, 10 metabolic/cardiovascular drugs).
 - **Pan-cancer** — mortality cohort for ten anticancer drugs (Table 1).
@@ -201,3 +211,53 @@ appear in training and test, so the evaluation does not measure extrapolation to
 or new patients. Per-gene correlations rest on about 60 test rows, which is why the
 analysis averages 20 splits and tests gene effects with a permutation null rather than
 reporting a single split.
+
+
+## 8. Four-view alignment and target–indication progression
+
+### 8.1 Compound structures
+
+2,048-bit ECFP4 fingerprints for **8,523 compounds** (`data/drug_structure.npy`, rows in
+`data/drug_names.txt` order). Featurise from SMILES with `c2p.data.structure.featurize_smiles`
+(RDKit, radius 2, 2,048 bits). SMILES sources: PubChem, ChEMBL, DrugBank (licences in §2).
+
+### 8.2 Protein sequences and ESM-2 embeddings
+
+**6,373 genes**. Sequences from UniProt (<https://www.uniprot.org/>); ESM-2 embeddings
+(Meta, <https://github.com/facebookresearch/esm>, model weights `esm2_t33_650M_UR50D`
+and larger) saved as `data/protein_esm2.npy` `(6373, d_esm)`. The paper passes these
+through a sequence-similarity graph neural network; `ProteinEncoder(graph=...)` accepts
+that module, otherwise the ESM-2 embedding goes straight to the shared MLP.
+
+### 8.3 Compound–target pairs
+
+**35,780 known compound–target pairs**, TSV `compound	gene` in
+`data/compound_target_edges.tsv`. Sources:
+
+| Resource | Access |
+|---|---|
+| ChEMBL bioactivity / mechanism tables | <https://www.ebi.ac.uk/chembl/> (CC BY-SA 4.0) |
+| DrugBank targets | <https://go.drugbank.com/releases/latest> (academic licence) |
+| PubChem bioassays | <https://pubchem.ncbi.nlm.nih.gov/> |
+| Open Targets Platform (target–disease–drug evidence) | <https://platform.opentargets.org/> |
+
+### 8.4 Target–indication clinical progression (Fig. 4)
+
+**13,022 target–indication pairs**, 1,436 genes, 670 MeSH indications. Parquet
+`data/target_indication.parquet`:
+
+| column | meaning |
+|---|---|
+| `gene` | target (HGNC symbol / Ensembl ID) |
+| `mesh_indication` | MeSH indication term |
+| `stage` | highest recorded clinical stage (phase I, II, III, launched) |
+| `genetic_support` | 0/1, human genetic-support evidence |
+
+Sources: ClinicalTrials.gov (<https://clinicaltrials.gov/>) and Open Targets
+(<https://platform.opentargets.org/>) for target–indication–stage; MeSH
+(<https://www.nlm.nih.gov/mesh/>) for indication terms; genetic-support evidence from
+Open Targets Genetics / the GWAS Catalog (<https://www.ebi.ac.uk/gwas/>), following
+Minikel et al. (Nature 2024, ref. 33). Indication semantic embeddings are built from the
+MeSH term text (`c2p.models.target_indication.text_embedding` is a deterministic stand-in;
+a pretrained biomedical text encoder can be substituted). Genetic-support text features
+are hashed from the annotation text the same way, or supplied as precomputed embeddings.

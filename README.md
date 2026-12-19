@@ -3,27 +3,27 @@
 Reference implementation for the manuscript *"Integrating virtual cells and patients to
 predict individualized therapeutic responses and adverse effects."*
 
-C2P learns **transferable drug representations** by contrastively aligning molecular
-structure with drug-induced cellular transcriptomes, then uses them as **drug tokens**
-alongside **longitudinal patient states** to predict individualized efficacy and adverse
-effects — including for drugs and treatment combinations *never seen during clinical model
-training*.
+C2P embeds **compounds and their targets** — clinically characterized or not — in a shared
+latent space of perturbation representations by aligning molecular features with perturbed
+cellular transcriptional profiles. Mappings from those representations to human outcomes
+are learned from characterized drugs and targets plus patient data, then applied to
+candidates with no clinical data of their own.
 
 ```
-                       ┌─────────────────────────────┐
-  molecular structure ─┤                             │
-  (fingerprints)       │  contrastive alignment      ├──► 128-d drug token
-  drug-perturbed       │  (InfoNCE, multi-positive)  │    (structure ⊕ transcriptome)
-  RNA-seq profiles ────┤                             │
-                       └─────────────────────────────┘                │
-                                                                      ▼
-  longitudinal EHR ────► patient-state encoder  ────────────►  virtual-patient model
-  (labs, vitals, dx)     (causal attention / GRU)                ├─ patient-only  (baseline)
-                                                                 └─ drug-informed (state + token)
+   compound structure (ECFP4) ─┐                         ┌─► compound token ─┐
+   compound-perturbed profiles ─┼─ four-view alignment ───┤   (structure ⊕    │
+   protein sequence (ESM-2)  ──┤  (3 contrastive          │    profile)       ├─► population level
+   gene-perturbed profiles   ───┘   objectives)           └─► target token ────┤   • ADR signals (HLT)
+                                                              (sequence ⊕      │   • clinical failure
+                                                               gene profile)   │   • target–indication
+                                                                               │     progression
+  longitudinal EHR ──► patient-state encoder ──► virtual-patient model ◄──────┘
+  (labs, vitals)       (causal attention / GRU)   ├─ patient-only   (baseline)
+  organoid baseline ──► cell state                └─ drug-informed  (state + token)
                                                                       │
                                                                       ▼
-                                                        individualized efficacy & ADR risk
-                                                        for held-out treatments
+                                              individualized efficacy, ADR risk, survival
+                                              for held-out treatments / drugs
 ```
 
 ## Repository layout
@@ -38,14 +38,15 @@ C2P/
 │   │   ├── organoid_ptc.py   loader for the public PTC (organoid) matrices
 │   │   └── simulation.py     synthetic cohorts with the study's shape (no real patients)
 │   ├── models/
-│   │   ├── contrastive.py    structure & transcriptome encoders, InfoNCE, drug-token
-│   │   │                     aggregation
+│   │   ├── contrastive.py    four-view encoders (structure, protein, compound & gene
+│   │   │                     profiles), three contrastive objectives, token aggregation
 │   │   ├── patient_state.py  visit encoder, causal-attention & GRU patient encoders
 │   │   ├── clinical.py       patient-only vs drug-informed outcome models
 │   │   ├── adverse_reactions.py  multi-output MLP for MedDRA HLT prediction
+│   │   ├── target_indication.py  target + indication (+ genetic-support text) progression model
 │   │   └── organoid.py       windowed cross-attention organoid response model
 │   ├── training/             alignment and clinical training loops
-│   ├── evaluation/           one module per results section (Figs 2–9, Table 1)
+│   ├── evaluation/           one module per results section (Figs 2–10, Table 1)
 │   ├── metrics.py            AUROC/AUPR/R²/MAE/Brier, retrieval, purity, statistics
 │   ├── figures.py            figure rendering from analysis output
 │   └── config.py             YAML config with ${interpolation}
@@ -84,18 +85,29 @@ python scripts/run_organoid.py --ptc-dir data/raw/ptc     # requires the Figshar
 python scripts/run_organoid.py --synthetic --reduced      # no download
 ```
 
-Outputs land in `artifacts/demo/`: JSON metrics plus `fig2_similarity.png`,
-`fig4_adr.png`, `fig9_holdout.png`. The numbers are illustrative, not the paper's results.
+Outputs land in `artifacts/demo/`: JSON metrics plus `fig2_four_view.png`,
+`fig4_target_indication.png`, `fig5_adr.png`, `fig10_holdout.png`. The numbers are
+illustrative, not the paper's results.
 
 ## Using your own data
 
 1. Put files under `data/raw/` following [docs/DATA.md](docs/DATA.md) and point
    `configs/config.yaml` at them.
-2. Align drug views:
+2. Align the four views (compound structure, protein sequence, compound- and gene-perturbed
+   profiles):
 
 ```python
-from c2p.training.contrastive import align_drug_representation, AlignmentConfig
-model, info = align_drug_representation(structure, transcriptomes, cfg=AlignmentConfig())
+from c2p.training.contrastive import (
+    PerturbationTable, AlignmentConfig, align_perturbation_representation,
+)
+table = PerturbationTable(
+    compound_structure=structure,            # (n_compounds, 2048) ECFP4
+    compound_profiles=compound_profiles,     # list of (n_profiles_i, 978)
+    protein=protein,                         # (n_genes, ESM-2 dim)
+    gene_profiles=gene_profiles,             # list of (n_profiles_g, 978)
+    edges=compound_target_pairs,             # (n_edges, 2) known compound–target pairs
+)
+model, info = align_perturbation_representation(table, cfg=AlignmentConfig())
 ```
 
 3. Build a drug-token table and a longitudinal patient batch, then evaluate a drug
@@ -119,12 +131,16 @@ print(result.delta())    # drug-informed − patient-only, sign-corrected
 
 ## Method summary
 
-**Drug representation.** A drug `d` has a structure view `s_d` and several transcriptomic
-views `x_{d,i}`. Modality-specific encoders map both to a shared 128-d space; a
-symmetric InfoNCE with a multi-positive mask (every view of the same drug is a positive)
-pulls matched views together and pushes different drugs apart. The **drug token** is the
-mean of the aligned structure embedding and the mean aligned transcriptomic embedding —
-built from molecular and cellular measurements only, never from clinical outcomes.
+**Perturbation representations.** Four views share a 128-d space: compound structure
+(2,048-bit ECFP4), protein sequence (ESM-2 embedding), compound-perturbed profiles and
+gene-perturbed profiles (978 landmark genes + cell-line indicator). Three contrastive
+objectives link known compound–target pairs, a compound's structure to its own
+compounds' perturbation profiles, and a gene's protein sequence to its own gene-perturbed
+profiles; no objective links the two profile views directly. The **compound token** is the
+mean of the aligned structure embedding and the mean aligned compound-profile embedding;
+the **target token** is the mean of the aligned protein-sequence embedding and the mean
+gene-profile embedding. Both are built from molecular and cellular measurements only,
+never from clinical outcomes.
 
 **Patient state.** Each prediction time uses the measurements available up to that time,
 encoded by a masked causal-attention transformer (or GRU). Padding and missing
@@ -142,7 +158,7 @@ of the test drug/combination are reserved for testing and excluded from training
 
 ## Data and code availability
 
-- **LINCS L1000** drug-perturbation transcriptomes: [CLUE](https://clue.io/) ·
+- **LINCS L1000** compound- and gene-perturbation transcriptomes: [CLUE](https://clue.io/) ·
   GEO [GSE92742](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE92742) (Phase I) ·
   [GSE70138](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE70138) (Phase II)
 - **Patient-derived tumour cluster (organoid) transcriptomes** — the public PTC release
@@ -150,6 +166,9 @@ of the test drug/combination are reserved for testing and excluded from training
   [weights and splits](https://doi.org/10.6084/m9.figshare.32077296) ·
   [code](https://github.com/ZexiChen502/UniCure)
 - **SIDER** adverse-drug-reaction labels: <http://sideeffects.embl.de/download/>
+- **Protein sequences / ESM-2 embeddings**, **compound–target pairs** (ChEMBL, DrugBank,
+  PubChem), **MeSH indications** and **genetic-support evidence** (Open Targets / GWAS
+  catalog): see [docs/DATA.md](docs/DATA.md)
 - **DrugBank / ChEMBL / PubChem**: structures & mechanism annotations (licence-gated;
   see [docs/DATA.md](docs/DATA.md))
 - **Clinical cohorts** (CHAI, MMC, pan-cancer): available from the corresponding author

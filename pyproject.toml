@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "c2p"
-version = "0.1.0"
-description = "Cell-to-patient (C2P): transferable drug representations from molecular structure and cellular perturbations for individualized therapeutic response and adverse-effect prediction"
+version = "0.2.0"
+description = "Cell-to-patient (C2P): shared perturbation representations of compounds and targets from molecular features and cellular perturbations for population-level and individualized therapeutic response and adverse-effect prediction"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }

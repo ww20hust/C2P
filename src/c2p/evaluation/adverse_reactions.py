@@ -1,5 +1,5 @@
 """Population-level adverse-reaction prediction and clinical-failure analysis
-(Figure 4).
+(Figure 5).
 
 Pipeline
 --------
@@ -130,7 +130,7 @@ class FriedmanReport:
 
 
 def compare_representations(results: list[RepresentationResult]) -> FriedmanReport:
-    """Friedman ranks across HLTs shared by all representations (Figure 4B)."""
+    """Friedman ranks across HLTs shared by all representations (Figure 5b)."""
     names = [r.name for r in results]
     shared = np.ones(len(results[0].auroc), dtype=bool)
     for r in results:
@@ -153,7 +153,7 @@ def soc_paired_tests(
     comparator: RepresentationResult,
     term_to_soc: np.ndarray,
 ) -> dict[str, dict]:
-    """Figure 4E: BH-corrected paired Wilcoxon per system organ class."""
+    """Figure 5e: BH-corrected paired Wilcoxon per system organ class."""
     valid = np.isfinite(integrated.auroc) & np.isfinite(comparator.auroc)
     socs = [s for s in np.unique(term_to_soc) if s is not None]
     pvals, stats = [], {}
@@ -204,7 +204,7 @@ def failure_concordance_enrichment(
     n_permutations: int = 5000,
     seed: int = 0,
 ) -> dict:
-    """Figure 4G: enrichment of documented failure items among top predictions.
+    """Figure 5g: enrichment of documented failure items among top predictions.
 
     ``predicted_signals``: (n_drugs, n_hlts) binary/scores.
     ``failure_items``: list of (drug_index, hlt_index) documented items.

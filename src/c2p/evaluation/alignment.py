@@ -1,147 +1,192 @@
-"""Cross-modal correspondence of the aligned drug representation (Figure 2).
+"""Cross-view correspondence of the four-view perturbation space (Figure 2).
 
-Reproduces the paper's quantitative statements:
+The three aligned comparisons are
 
-1. Matched structure-RNA-seq pairs have much higher cosine similarity than the
-   three cross-drug controls (structure-structure, RNA-seq-RNA-seq,
-   structure-RNA-seq), whose RMS similarities sit near zero and above the
-   isotropic chance baseline 1/sqrt(128) ~ 0.088.
-2. Matched similarity exceeds a random cross-drug pair in ~94% of comparisons.
-3. Mean similarity is highest for the same drug, intermediate for different
-   drugs sharing a mechanism of action, and lowest across mechanisms.
+* compound structure - protein sequence (known compound-target pairs),
+* compound structure - compound-perturbed profile (same compound),
+* protein sequence - gene-perturbed profile (same gene).
+
+For each, matched pairs are compared with random pairs: mean cosine similarity,
+AUROC for discriminating matched from random pairs, the matched-minus-random
+difference with a bootstrap 95% CI and Cohen's d, and retrieval quality
+(median percentile rank and mean reciprocal rank). The two profile comparisons
+are also reported within each cell line (Figure 2d, f).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
-from ..metrics import cosine_similarity_matrix, isotropic_rms_baseline, matched_cosine, rms
+from ..metrics import cosine_similarity_matrix, roc_auc
+
+COMPARISONS = ("structure_protein", "structure_compound_profile", "protein_gene_profile")
 
 
 @dataclass
-class SimilarityReport:
+class PairComparison:
+    name: str
+    n_matched: int
     matched_mean: float
-    matched_rms: float
-    cross_means: dict[str, float]
-    cross_rms: dict[str, float]
-    chance_baseline: float
-    fraction_matched_above_random: float
-    moa: dict[str, float] | None = None
+    random_mean: float
+    auroc: float
+    diff_mean: float
+    diff_ci_low: float
+    diff_ci_high: float
+    cohens_d: float
+    median_percentile_rank: float
+    mean_reciprocal_rank: float
+    per_cell_line: dict[str, dict] = field(default_factory=dict)
 
     def as_dict(self) -> dict:
         return {
+            "name": self.name,
+            "n_matched": self.n_matched,
             "matched_mean": self.matched_mean,
-            "matched_rms": self.matched_rms,
-            "cross_means": self.cross_means,
-            "cross_rms": self.cross_rms,
-            "chance_baseline": self.chance_baseline,
-            "fraction_matched_above_random": self.fraction_matched_above_random,
-            "moa": self.moa,
+            "random_mean": self.random_mean,
+            "auroc": self.auroc,
+            "diff_mean": self.diff_mean,
+            "diff_ci": [self.diff_ci_low, self.diff_ci_high],
+            "cohens_d": self.cohens_d,
+            "median_percentile_rank": self.median_percentile_rank,
+            "mean_reciprocal_rank": self.mean_reciprocal_rank,
+            "per_cell_line": self.per_cell_line,
         }
 
 
-def _random_cross_pairs(sims: np.ndarray, rng: np.random.Generator, n: int) -> np.ndarray:
-    """Sample off-diagonal entries of a similarity matrix."""
-    n_rows, n_cols = sims.shape
-    rows = rng.integers(0, n_rows, size=n * 2)
-    cols = rng.integers(0, n_cols, size=n * 2)
-    keep = rows != cols
-    rows, cols = rows[keep][:n], cols[keep][:n]
-    return sims[rows, cols]
+def _random_pairs(sims: np.ndarray, excluded: np.ndarray, rng: np.random.Generator, n: int) -> np.ndarray:
+    """Sample random (row, col) entries not in the matched set."""
+    rows, cols = np.nonzero(np.ones_like(sims, dtype=bool))
+    keep = ~excluded[rows, cols] if excluded.shape == sims.shape else np.ones(len(rows), dtype=bool)
+    rows, cols = rows[keep], cols[keep]
+    idx = rng.integers(0, len(rows), size=n)
+    return sims[rows[idx], cols[idx]]
 
 
-def compare_modalities(
-    structure_before: np.ndarray,
-    transcriptome_before: np.ndarray,
-    structure_after: np.ndarray,
-    transcriptome_after: np.ndarray,
-    moa_labels: np.ndarray | None = None,
+def _bootstrap_ci(values: np.ndarray, n_boot: int = 2000, alpha: float = 0.05, seed: int = 0) -> tuple[float, float]:
+    rng = np.random.default_rng(seed)
+    boots = np.array([rng.choice(values, size=len(values), replace=True).mean() for _ in range(n_boot)])
+    return float(np.quantile(boots, alpha / 2)), float(np.quantile(boots, 1 - alpha / 2))
+
+
+def _retrieval_stats(sims: np.ndarray, matched_mask: np.ndarray) -> tuple[float, float]:
+    """Median percentile rank and mean reciprocal rank of each matched pair.
+
+    For each matched (i, j), its percentile rank is the fraction of all entries
+    in row i scoring below it; the reciprocal rank is 1 / rank among the row.
+    """
+    pct, rr = [], []
+    for i, j in zip(*np.nonzero(matched_mask)):
+        row = sims[i]
+        below = np.sum(row < row[j]) / max(len(row) - 1, 1)
+        rank = int(np.sum(row > row[j])) + 1
+        pct.append(below)
+        rr.append(1.0 / rank)
+    return float(np.median(pct)) if pct else float("nan"), float(np.mean(rr)) if rr else float("nan")
+
+
+def compare_pair(
+    z_a: np.ndarray,
+    z_b: np.ndarray,
+    pairs: np.ndarray,
+    name: str,
     n_random: int = 200_000,
     seed: int = 0,
-) -> SimilarityReport:
-    """Figure 2C-E on before/after aligned embeddings.
+    cell_line_of_pair: np.ndarray | None = None,
+) -> PairComparison:
+    """Matched-vs-random comparison for one pair of views.
 
-    All four inputs are (N, D) with row i the same drug in every array.
-    ``*_before`` are the raw modality embeddings, ``*_after`` the aligned ones.
+    ``z_a`` (n_a, d) and ``z_b`` (n_b, d) are aligned embeddings; ``pairs`` is
+    (n_matched, 2) of matched row indices (a-index, b-index).
     """
     rng = np.random.default_rng(seed)
-    dim = structure_after.shape[1]
-    matched = matched_cosine(structure_after, transcriptome_after)
-    n = len(matched)
+    sims = cosine_similarity_matrix(z_a, z_b)
+    mask = np.zeros_like(sims, dtype=bool)
+    mask[pairs[:, 0], pairs[:, 1]] = True
+    matched = sims[mask]
+    random = _random_pairs(sims, mask, rng, n_random)
+    y = np.concatenate([np.ones(len(matched)), np.zeros(len(random))])
+    s = np.concatenate([matched, random])
+    auroc = roc_auc(y, s)
 
-    s_s = _random_cross_pairs(cosine_similarity_matrix(structure_after), rng, n_random)
-    t_t = _random_cross_pairs(cosine_similarity_matrix(transcriptome_after), rng, n_random)
-    s_t = _random_cross_pairs(
-        cosine_similarity_matrix(structure_after, transcriptome_after), rng, n_random
-    )
-    random_pairs = _random_cross_pairs(
-        cosine_similarity_matrix(structure_after, transcriptome_after), rng, n
-    )
+    diff = matched.mean() - random.mean()
+    lo, hi = _bootstrap_ci(np.concatenate([matched, -random]), seed=seed)
+    pooled = np.sqrt((matched.var(ddof=1) + random.var(ddof=1)) / 2)
+    d = float(diff / pooled) if pooled > 0 else float("nan")
+    pct, mrr = _retrieval_stats(sims, mask)
 
-    report = SimilarityReport(
+    per_cl: dict[str, dict] = {}
+    if cell_line_of_pair is not None:
+        for cl in np.unique(cell_line_of_pair):
+            sel = cell_line_of_pair == cl
+            m = matched[sel]
+            r = _random_pairs(sims, mask, np.random.default_rng(seed + 2), max(20_000, int(sel.sum()) * 20))
+            per_cl[str(cl)] = {
+                "n_matched": int(sel.sum()),
+                "matched_mean": float(m.mean()),
+                "random_mean": float(r.mean()),
+                "auroc": roc_auc(np.concatenate([np.ones(len(m)), np.zeros(len(r))]), np.concatenate([m, r])),
+            }
+
+    return PairComparison(
+        name=name,
+        n_matched=int(len(matched)),
         matched_mean=float(matched.mean()),
-        matched_rms=rms(matched),
-        cross_means={"structure_structure": float(s_s.mean()),
-                     "transcriptome_transcriptome": float(t_t.mean()),
-                     "structure_transcriptome": float(s_t.mean())},
-        cross_rms={"structure_structure": rms(s_s),
-                   "transcriptome_transcriptome": rms(t_t),
-                   "structure_transcriptome": rms(s_t)},
-        chance_baseline=isotropic_rms_baseline(dim),
-        fraction_matched_above_random=float(np.mean(matched > random_pairs)),
+        random_mean=float(random.mean()),
+        auroc=float(auroc),
+        diff_mean=float(diff),
+        diff_ci_low=float(lo),
+        diff_ci_high=float(hi),
+        cohens_d=d,
+        median_percentile_rank=pct,
+        mean_reciprocal_rank=mrr,
+        per_cell_line=per_cl,
     )
 
-    if moa_labels is not None:
-        moa = np.asarray(moa_labels)
-        report.moa = {
-            "same_drug": float(matched.mean()),
-            "same_moa": _mean_same_label_pairs(structure_after, transcriptome_after, moa, rng),
-            "different_moa": _mean_different_label_pairs(structure_after, transcriptome_after, moa, rng),
-        }
-    return report
+
+def compare_four_views(
+    z_structure: np.ndarray,
+    z_protein: np.ndarray,
+    z_compound_profile: np.ndarray,
+    z_gene_profile: np.ndarray,
+    compound_target_pairs: np.ndarray,
+    structure_profile_pairs: np.ndarray,
+    sequence_profile_pairs: np.ndarray,
+    compound_profile_cell_line: np.ndarray | None = None,
+    gene_profile_cell_line: np.ndarray | None = None,
+    n_random: int = 200_000,
+    seed: int = 0,
+) -> dict[str, PairComparison]:
+    """All three Figure 2c-g comparisons on the evaluation pairs."""
+    return {
+        "structure_protein": compare_pair(
+            z_structure, z_protein, compound_target_pairs, "structure_protein", n_random, seed
+        ),
+        "structure_compound_profile": compare_pair(
+            z_structure, z_compound_profile, structure_profile_pairs,
+            "structure_compound_profile", n_random, seed + 10, compound_profile_cell_line,
+        ),
+        "protein_gene_profile": compare_pair(
+            z_protein, z_gene_profile, sequence_profile_pairs,
+            "protein_gene_profile", n_random, seed + 20, gene_profile_cell_line,
+        ),
+    }
 
 
-def _mean_same_label_pairs(
-    s: np.ndarray, t: np.ndarray, labels: np.ndarray, rng: np.random.Generator, max_pairs: int = 50_000
-) -> float:
-    """Mean cross-modal similarity for distinct drug pairs sharing a label."""
-    sims = cosine_similarity_matrix(s, t)
-    vals = []
-    for label in np.unique(labels):
-        idx = np.where(labels == label)[0]
-        if len(idx) < 2:
-            continue
-        a = rng.choice(idx, size=max_pairs // max(len(np.unique(labels)), 1), replace=True)
-        b = rng.choice(idx, size=len(a), replace=True)
-        keep = a != b
-        vals.append(sims[a[keep], b[keep]])
-    return float(np.concatenate(vals).mean()) if vals else float("nan")
-
-
-def _mean_different_label_pairs(
-    s: np.ndarray, t: np.ndarray, labels: np.ndarray, rng: np.random.Generator, n: int = 50_000
-) -> float:
-    sims = cosine_similarity_matrix(s, t)
-    a = rng.integers(0, len(labels), size=n * 2)
-    b = rng.integers(0, len(labels), size=n * 2)
-    keep = labels[a] != labels[b]
-    a, b = a[keep][:n], b[keep][:n]
-    return float(sims[a, b].mean())
-
-
-def cumulative_matched_vs_cross(
-    structure: np.ndarray, transcriptome: np.ndarray, n_random: int = 52_631, seed: int = 0
+def cumulative_matched_vs_random(
+    z_a: np.ndarray, z_b: np.ndarray, pairs: np.ndarray, n_random: int = 100_000, seed: int = 0
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Figure 2D: empirical CDFs of matched vs random cross-drug similarity."""
+    """Empirical CDFs of matched and random cosine similarity for one comparison."""
     rng = np.random.default_rng(seed)
-    matched = np.sort(matched_cosine(structure, transcriptome))
-    cross = np.sort(
-        _random_cross_pairs(cosine_similarity_matrix(structure, transcriptome), rng, n_random)
+    sims = cosine_similarity_matrix(z_a, z_b)
+    mask = np.zeros_like(sims, dtype=bool)
+    mask[pairs[:, 0], pairs[:, 1]] = True
+    matched = np.sort(sims[mask])
+    random = np.sort(_random_pairs(sims, mask, rng, n_random))
+    grid = np.unique(np.sort(np.concatenate([matched, random])))
+    return (
+        grid,
+        np.searchsorted(matched, grid, side="right") / len(matched),
+        np.searchsorted(random, grid, side="right") / len(random),
     )
-    grid = np.concatenate([matched, cross])
-    grid = np.unique(np.sort(grid))
-    cdf_m = np.searchsorted(matched, grid, side="right") / len(matched)
-    cdf_c = np.searchsorted(cross, grid, side="right") / len(cross)
-    return grid, cdf_m, cdf_c

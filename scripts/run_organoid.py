@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Organoid / PTC transcriptional-response analysis (Figure 5).
+"""Organoid / PTC transcriptional-response analysis (Figure 6).
 
 Runs the published evaluation protocol on the PTC data:
 
@@ -119,19 +119,25 @@ def main() -> None:
           f"{frame['patient'].nunique()} patients, {frame['drug'].nunique()} drugs, "
           f"{len(genes)} genes")
 
+    base_dims = (
+        PerturbationDims.reduced(n_genes=len(genes), cell_dim=128)
+        if args.reduced
+        else PerturbationDims(n_genes=len(genes))
+    )
+    # Two arms, same head, different drug input width:
+    #   aligned   — 128-d drug token, projected 128 -> 512 inside the model
+    #   structure — 512-d structure-only embedding at the same input width
+    dims_aligned = base_dims
+    dims_structure = base_dims.structure_only()
+
     control = np.vstack(frame["control"].to_numpy()).astype(np.float32)
     target = np.vstack(frame["treated"].to_numpy()).astype(np.float32)
     observed_delta = target - control
     patient_ids = frame["patient"].astype("category").cat.codes.to_numpy()
-    drug_table, vocab = encode_drug_vectors(frame, frame["drug"].nunique(), 32 if args.reduced else 128, args.seed)
+    drug_table, vocab = encode_drug_vectors(frame, frame["drug"].nunique(), dims_aligned.drug_dim, args.seed)
     drug_ids = frame["drug"].map(vocab).to_numpy()
 
-    dims = (
-        PerturbationDims.reduced(n_genes=len(genes), cell_dim=128, drug_dim=drug_table.shape[1])
-        if args.reduced
-        else PerturbationDims(n_genes=len(genes), drug_dim=drug_table.shape[1])
-    )
-    cell_states = encode_cell_states(control, patient_ids, dims.cell_dim, args.seed)
+    cell_states = encode_cell_states(control, patient_ids, base_dims.cell_dim, args.seed)
 
     import torch
 
@@ -140,11 +146,11 @@ def main() -> None:
     target_t = torch.as_tensor(target)
     control_t = torch.as_tensor(control)
 
-    # The structure-only arm is the same model with a decorrelated drug vector,
-    # which is the comparison the ablation makes: does the aligned token carry
-    # more usable information than a structure-only embedding of the same size?
+    # Structure-only arm input: a 512-d embedding per drug (from the structure
+    # encoder). With the real data this is the aligned structure encoder's
+    # output; for the self-contained run a fixed random projection stands in.
     rng = np.random.default_rng(args.seed + 2)
-    structure_table = rng.normal(size=drug_table.shape).astype(np.float32)
+    structure_table = rng.normal(size=(len(vocab), dims_structure.drug_dim)).astype(np.float32)
     structure_table /= np.clip(np.linalg.norm(structure_table, axis=1, keepdims=True), 1e-8, None)
     structure_t = torch.as_tensor(structure_table[drug_ids])
 
@@ -158,8 +164,12 @@ def main() -> None:
             epochs=args.epochs, batch_size=args.batch_size, lr=args.lr,
             device=args.device, seed=args.seed,
         )
-        model = build_model(cfg, dims)
-        drug_input = drug_t if arm == "aligned" else structure_t
+        if arm == "aligned":
+            model = build_model(cfg, dims_aligned)
+            drug_input = drug_t
+        else:
+            model = build_model(cfg, dims_structure)
+            drug_input = structure_t
         # validation rows: a held-out slice of the training rows
         val = train_idx[:: max(len(train_idx) // 5, 1)]
         train = np.setdiff1d(train_idx, val)
@@ -187,7 +197,10 @@ def main() -> None:
             "seed_threshold": tests["seed_threshold"],
         },
         "top_genes": organoid_eval.top_genes(result, n=14),
-        "parameters": organoid_eval.parameter_table(dims),
+        "parameters": {
+            "aligned_arm": organoid_eval.parameter_table(dims_aligned),
+            "structure_arm": organoid_eval.parameter_table(dims_structure),
+        },
     }
     save_json(report, out / "organoid_results.json")
 
@@ -199,7 +212,7 @@ def main() -> None:
                 "corr_structure": result.corr_structure,
                 "corr_aligned": result.corr_aligned,
             },
-            str(out / "fig5_organoid.png"),
+            str(out / "fig6_organoid.png"),
         )
     except Exception as exc:  # plotting is optional
         print(f"[c2p] figure skipped: {exc}")

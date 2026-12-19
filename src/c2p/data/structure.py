@@ -1,10 +1,11 @@
 """Molecular structure featurisation.
 
-The paper uses molecular structure as one view of a drug (12,093 drugs, 656
-mechanism-of-action classes). This module converts SMILES strings into fixed-
-length fingerprints without making the core package depend on RDKit: the
-Morgan path is used when RDKit is importable, otherwise a documented character-
-n-gram fallback keeps the pipeline runnable (e.g. for tests and toy demos).
+The alignment uses compound structure as one of four views: 2,048-bit ECFP4
+fingerprints for 8,523 compounds. This module converts SMILES strings into
+fixed-length fingerprints without making the core package depend on RDKit: the
+Morgan path (radius 2, 2,048 bits) is used when RDKit is importable, otherwise
+a documented character n-gram fallback keeps the pipeline runnable (e.g. for
+tests and toy demos).
 
 For publication-scale runs install the ``chem`` extra::
 

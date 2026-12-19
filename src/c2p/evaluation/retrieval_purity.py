@@ -1,4 +1,4 @@
-"""Retrieval and mechanism-of-action neighbourhood analyses (Figures 2F, 3E-O)."""
+"""Retrieval and mechanism-of-action neighbourhood analyses (Figures 2g, 3e-o)."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ def cross_modal_retrieval_report(
     transcriptome: np.ndarray,
     ks: tuple[int, ...] = (1, 5, 10, 20, 50, 100),
 ) -> RetrievalReport:
-    """Figure 2F: recall@k in both directions over all aligned drugs."""
+    """Figure 2g: recall@k in both directions over all aligned entities."""
     s2t = cross_modal_retrieval(structure, transcriptome, ks=ks)
     t2s = cross_modal_retrieval(transcriptome, structure, ks=ks)
     return RetrievalReport(s2t.recall_at, t2s.recall_at)
@@ -48,7 +48,7 @@ def moa_neighbourhood_report(
     """Overall purity plus per-class purity, random reference and enrichment.
 
     ``pool_size`` is the reference drug pool for the random baseline
-    (11,426 drugs in the paper); defaults to the number of labelled drugs.
+    (7,856 drugs in the paper); defaults to the number of labelled drugs.
     """
     overall, _ = neighbourhood_purity(embeddings, labels, k=k)
     pool = pool_size or len(labels)

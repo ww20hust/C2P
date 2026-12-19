@@ -2,34 +2,50 @@
 
 Implementation-level details that the manuscript's Methods leave to the reference code.
 
-## 1. Contrastive alignment
+## 1. Contrastive alignment of compound and target representations
 
-**Views.** Drug `d` (row `d` of every tensor) has one structure vector and
-`n_d` transcriptomic profiles. Training batches are **drug-grouped**: a shuffled list of
-drugs is drawn, and each drug contributes its structure row plus up to
-`max_profiles_per_drug` random profiles. This keeps the multi-positive structure intact
-without materialising a 52k × 52k similarity matrix.
+**Views and encoders.** Four views are mapped into one 128-d space:
 
-**Loss.** Symmetric InfoNCE with a multi-positive mask:
+| View | Input | Encoder |
+|---|---|---|
+| Compound structure | 2,048-bit ECFP4 fingerprint | `StructureEncoder` (MLP →512→128) |
+| Protein sequence | ESM-2 embedding (+ sequence-similarity GNN) | `ProteinEncoder` (optional `graph` → MLP →128) |
+| Compound-perturbed profile | 978 landmark genes + cell-line indicator | `TranscriptomeEncoder` (→512→512→128) |
+| Gene-perturbed profile | 978 landmark genes + cell-line indicator | separate `TranscriptomeEncoder` |
+
+The dataset holds 8,523 compounds, 6,373 genes, 35,780 known compound–target pairs,
+28,829 compound-perturbed and 24,092 gene-perturbed profiles across five cell lines (A375,
+A549, HT29, MCF7, PC3). Replicate signatures are averaged to one profile per
+(entity, cell line) and rank-gauss transformed per cell line before encoding.
+
+**Three objectives** (`FourViewAlignmentModel.forward`):
 
 ```
-S_ij = z_s[i] · z_t[j] / τ
-pos_ij = 1[ drug(i) == drug(j) ]
-L_ab  = mean_i [ -(Σ_j pos_ij · log_softmax_j(S_ij)) / Σ_j pos_ij ]
-L     = (L_ab + L_ba) / 2
+L_compound_target   known compound–target pairs are positives among the structure × protein
+                    similarities; unmatched combinations in the batch are negatives
+L_structure_profile symmetric multi-positive InfoNCE between structure and the compound's
+                    own profiles (all profiles of one compound are positives)
+L_sequence_profile  symmetric multi-positive InfoNCE between protein sequence and the gene's
+                    own gene-perturbed profiles
+L = w1·L_compound_target + w2·L_structure_profile + w3·L_sequence_profile
 ```
 
-All views of a drug are positives; every other drug is a negative. This is the
-"matched views together, distinct drugs apart" wording in the manuscript, and it
-accommodates the paper's several RNA-seq profiles per drug.
+No direct objective links the two profile views. Because compounds and genes live in
+separate entity tables, a batch samples compounds (structure row + up to
+`max_profiles_per_entity` profiles each) and genes (protein embedding + up to
+`max_profiles_per_entity` profiles each), together with the known edges whose endpoints
+fall in the batch.
 
-**Encoders.** Structure: 2-layer MLP (→512→128). Transcriptome: 2-layer bottleneck
-(→512→512→128) with dropout, since the input is ~978-d and highly correlated. Both
-outputs are L2-normalised before the loss, so cosine similarity is the natural metric.
+**Evaluation splits.** Compounds are partitioned by scaffold and genes by family; known
+compound–target edges are held out at the pair level (see `docs/DATA.md` for the input
+tables). Model selection uses validation pairs; the Fig. 2 metrics are computed on the
+evaluation pairs.
 
-**Drug token.** `mean([z_structure(d)] + mean_i(z_tx(d, i)))`, L2-normalised. Constructed
-from molecular and cellular measurements only, so it exists for drugs with zero clinical
-records — the property that makes drug-holdout evaluation meaningful.
+**Tokens.** Compound token = `L2(mean(z_structure, mean_i z_compound_profile(i)))`;
+target token = `L2(mean(z_protein, mean_j z_gene_profile(j)))`. Entities without profiles
+fall back to their molecular view. Both tokens use molecular and cellular measurements
+only, never clinical outcomes — the property that lets the clinical models apply to
+compounds with no clinical records.
 
 ## 2. Patient state
 
@@ -64,7 +80,7 @@ Evaluation is always on the same held-out recipient set.
 
 `HoldoutResult.delta()` returns `drug_informed − patient_only`, negated for metrics where
 lower is better (`mae`, `brier`), so **a positive Δ always favours the drug-informed
-model**. This matches the manuscript's Fig. 9 annotations.
+model**. This matches the manuscript's Fig. 10 annotations.
 
 ### Holdout semantics
 
@@ -77,7 +93,33 @@ Both reserve *all* recipients for testing. `regimen_holdout` requires every cons
 be present, so a patient on `A` alone stays in training when `{A,B}` is held out — the
 regimen, not the drug, is the unit. `assert_no_leakage` fails loudly on any overlap.
 
-## 4. Population-level ADR model
+## 4. Target–indication clinical progression (Figure 4)
+
+Outcome: progression from phase I to launch for 13,022 target–indication pairs (1,436
+genes, 670 MeSH indications). Inputs are the aligned target representation, a semantic
+indication representation (MeSH term embedding) and, in the second variant, a textual
+representation of the available genetic-support evidence
+(`TargetIndicationGeneticModel`).
+
+Three held-out settings reserve an entity during model development, each with five
+grouped cross-validation folds:
+
+- `unseen_target` — every pair of a held-out gene is in the test fold;
+- `unseen_indication` — every pair of a held-out indication is in the test fold;
+- `unseen_pair` — whole target–indication pairs are held out.
+
+Metrics (`evaluation/target_indication.py`):
+
+- **AUROC** — progressed vs non-progressed, averaged over folds and seeds.
+- **Relative success (RS)** — success rate of the top-k scored pairs divided by the
+  remaining pairs, with k equal to the number of genetically supported pairs (so the
+  model and the binary genetic-support predictor select the same number of pairs).
+- **Stratified success rate** — within genetically supported and within unsupported
+  pairs: overall success rate and among the top 20% by model score.
+- **Genetic-support baseline** — genetic-support status alone as a binary predictor
+  (AUROC and RS of supported vs unsupported).
+
+## 5. Population-level ADR model
 
 Multi-output MLP over drugs, ten-fold CV, out-of-fold probabilities. Labels are sparse
 (NaN where SIDER/MedDRA has no record), so the loss is a masked BCE; positives are
@@ -86,7 +128,7 @@ covers ≥ 10 positive drugs for it. Comparisons across the three representation
 HLTs shared by all three; the Friedman test gives average ranks and the Nemenyi /
 Bonferroni–Dunn critical differences are computed from the studentised range.
 
-## 5. Organoid response model
+## 6. Organoid response model
 
 The model maps a patient's baseline state and one drug to that patient's expression of 978
 landmark genes after exposure. Inputs are a frozen 1280-d cell state and a frozen 128-d
@@ -119,7 +161,7 @@ The random row holdout is a completion setting — the same patient and drug may
 training and test — so it measures interpolation within the observed patient and drug
 panels, not extrapolation to new drugs or new patients.
 
-## 6. Statistics
+## 7. Statistics
 
 | Test | Used for | Implementation |
 |---|---|---|
@@ -130,7 +172,7 @@ panels, not extrapolation to new drugs or new patients.
 | Drug–HLT permutation | failure concordance | `evaluation.adverse_reactions.failure_concordance_enrichment` |
 | Cox partial likelihood + log-rank | ΔPFS strata HRs | `evaluation.clinical_holdout.hazard_ratio_logrank` |
 
-## 7. Determinism
+## 8. Determinism
 
 `utils.set_seed` seeds Python, NumPy and PyTorch. Batch order uses a seeded
 `torch.Generator` in alignment and a seeded `np.random.default_rng` in clinical training.

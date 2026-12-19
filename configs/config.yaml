@@ -5,11 +5,16 @@
 
 data:
   root: data/raw
-  structure: ${data.root}/drug_structure.npy         # (n_drugs, 2048) fingerprints
-  transcriptome: ${data.root}/lincs_profiles.h5       # drug -> (n_profiles, 978)
+  structure: ${data.root}/drug_structure.npy         # (n_compounds, 2048) ECFP4 fingerprints
+  protein: ${data.root}/protein_esm2.npy             # (n_genes, 1280) ESM-2 embeddings
+  compound_profile: ${data.root}/compound_profiles.h5  # compound -> (n_profiles, 978)
+  gene_profile: ${data.root}/gene_profiles.h5          # gene -> (n_profiles, 978)
+  compound_target_edges: ${data.root}/compound_target_pairs.tsv  # compound, gene
   drug_names: ${data.root}/drug_names.txt
+  gene_names: ${data.root}/gene_names.txt
   moa_labels: ${data.root}/moa_labels.tsv             # drug, moa
   adr_labels: ${data.root}/sider_hlt.parquet          # drug x HLT sparse labels
+  target_indication: ${data.root}/target_indication.parquet  # gene, mesh_indication, stage, genetic_support
   clinical:
     visits: ${data.root}/clinical/visits.parquet      # patient_id, day, drug, measurements
     prescriptions: ${data.root}/clinical/prescriptions.parquet
@@ -19,13 +24,30 @@ data:
 alignment:
   embed_dim: 128
   structure_hidden: 512
-  tx_latent: 512
+  protein_hidden: 512
+  profile_latent: 512
   dropout: 0.1
   temperature: 0.07
-  batch_size: 256
+  batch_compounds: 128
+  batch_genes: 128
+  max_profiles_per_entity: 4
   lr: 0.001
   weight_decay: 0.0001
   epochs: 30
+  w_compound_target: 1.0
+  w_structure_profile: 1.0
+  w_sequence_profile: 1.0
+  seed: 0
+
+target_indication:
+  n_folds: 5
+  n_seeds: 3
+  epochs: 60
+  batch_size: 256
+  lr: 0.001
+  hidden: 256
+  dropout: 0.2
+  top_fraction: 0.2
   seed: 0
 
 retrieval:

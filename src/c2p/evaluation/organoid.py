@@ -1,4 +1,4 @@
-"""Organoid / PTC transcriptional-response evaluation (Figure 5).
+"""Organoid / PTC transcriptional-response evaluation (Figure 6).
 
 Design reproduced from the analysis:
 
@@ -206,7 +206,7 @@ def sign_flip_gene_tests(
     alpha: float = 0.05,
     seed: int = 0,
 ) -> dict:
-    """Figure 5b-c: per-gene significance against seed variation.
+    """Figure 6b-c: per-gene significance against seed variation.
 
     For each gene the observed mean paired difference across splits is compared
     with a null built by randomly flipping the sign of each split-level

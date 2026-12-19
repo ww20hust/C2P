@@ -1,4 +1,4 @@
-"""Clinical-profile alignment and ATC direction analysis (Figure 3A-D).
+"""Clinical-profile alignment and ATC direction analysis (Figure 3a-d).
 
 The CHAI cohort is restricted; this module implements the analysis given a
 matrix of per-drug laboratory-change profiles (rows = drugs, columns =
@@ -38,7 +38,7 @@ def align_drug_and_clinical_profiles(
     n_null: int = 1000,
     seed: int = 0,
 ) -> ProfileAlignment:
-    """Figure 3B-C.
+    """Figure 3b-c.
 
     Each row of ``clinical_profiles`` is the laboratory-change representation of
     the drug in the same row of ``drug_embeddings``. The null for drug *i* is
@@ -74,7 +74,7 @@ def align_drug_and_clinical_profiles(
 def atc_direction_summary(
     per_label_auroc: np.ndarray, direction_groups: dict[str, np.ndarray]
 ) -> dict:
-    """Figure 3D: median AUROC per pharmacological-direction group.
+    """Figure 3d: median AUROC per pharmacological-direction group.
 
     ``direction_groups`` maps group name -> boolean mask over labels.
     """

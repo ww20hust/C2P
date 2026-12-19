@@ -1,4 +1,4 @@
-"""Organoid / PTC perturbation-response models (Figure 5).
+"""Organoid / PTC perturbation-response models (Figure 6).
 
 The task is transcriptome-level: given one patient's baseline state and one drug,
 predict that patient's expression of 978 L1000 landmark genes after exposure.
@@ -53,6 +53,8 @@ class PerturbationDims:
     hidden: int = 2048
     n_genes: int = 978
     dropout: float = 0.2
+    # dropout applied to Q/K/V after projection, as in the UniCure reference
+    attn_dropout: float = 0.0
 
     def n_windows(self, dim: int) -> int:
         if dim < self.window:
@@ -70,6 +72,17 @@ class PerturbationDims:
     @property
     def fusion_dim(self) -> int:
         return self.cell_windows * self.attn_dim
+
+    def structure_only(self) -> "PerturbationDims":
+        """Same head for the structure-only arm: a 512-d drug input.
+
+        The aligned token is 128-d and projected to the working width; the
+        structure-only arm is a 512-d embedding supplied at that width, so the
+        two arms share the same head and differ only in the drug input.
+        """
+        from dataclasses import replace
+
+        return replace(self, drug_dim=self.work_dim)
 
     @classmethod
     def reduced(cls, **overrides) -> "PerturbationDims":
@@ -89,11 +102,16 @@ def unfold_windows(x: torch.Tensor, window: int, stride: int) -> torch.Tensor:
 class SlidingWindowPerturbationModel(nn.Module):
     """Predict gene expression from a cell state conditioned on a drug vector.
 
+    The drug input width is set by ``PerturbationDims.drug_dim``: the aligned
+    token is 128-d (projected to the 512-d working width) and the structure-only
+    arm is a 512-d embedding passed in at that width, so the two arms share the
+    same head and differ only in the drug input, as in the ablation.
+
     Shapes for the default configuration:
 
     ================  ==========================
     cell input        (B, 1280)
-    drug input        (B, 128)
+    drug input        (B, 128) or (B, 512) for structure-only
     drug projection   (B, 512)
     cell windows      (B, 79, 32)
     drug windows      (B, 31, 32)
@@ -111,6 +129,7 @@ class SlidingWindowPerturbationModel(nn.Module):
         self.query = nn.Linear(dims.window, dims.attn_dim)
         self.key = nn.Linear(dims.window, dims.attn_dim)
         self.value = nn.Linear(dims.window, dims.attn_dim)
+        self.attn_dropout = nn.Dropout(dims.attn_dropout)
         self.fusion = nn.Sequential(
             nn.Linear(dims.fusion_dim, dims.fusion_dim),
             nn.ReLU(),
@@ -129,8 +148,8 @@ class SlidingWindowPerturbationModel(nn.Module):
         dims = self.dims
         cell_w = unfold_windows(cell, dims.window, dims.stride)
         drug_w = unfold_windows(self.drug_proj(drug), dims.window, dims.stride)
-        q = self.query(cell_w)
-        k = self.key(drug_w)
+        q = self.attn_dropout(self.query(cell_w))
+        k = self.attn_dropout(self.key(drug_w))
         logits = q @ k.transpose(-1, -2) / (dims.attn_dim ** 0.5)
         return torch.softmax(logits, dim=-1)
 
@@ -140,9 +159,9 @@ class SlidingWindowPerturbationModel(nn.Module):
         dims = self.dims
         cell_w = unfold_windows(cell, dims.window, dims.stride)
         drug_w = unfold_windows(self.drug_proj(drug), dims.window, dims.stride)
-        q = self.query(cell_w)
-        k = self.key(drug_w)
-        v = self.value(drug_w)
+        q = self.attn_dropout(self.query(cell_w))
+        k = self.attn_dropout(self.key(drug_w))
+        v = self.attn_dropout(self.value(drug_w))
         attn = torch.softmax(q @ k.transpose(-1, -2) / (dims.attn_dim ** 0.5), dim=-1)
         fused = (attn @ v).flatten(start_dim=1)
         out = self.decoder(self.fusion(fused))

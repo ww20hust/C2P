@@ -1,9 +1,11 @@
 """Model components for the C2P framework."""
 
 from .contrastive import (
-    ContrastiveDrugEncoder,
+    FourViewAlignmentModel,
+    ProteinEncoder,
     StructureEncoder,
     TranscriptomeEncoder,
+    aggregate_token,
     info_nce_loss,
 )
 from .clinical import (
@@ -19,11 +21,19 @@ from .organoid import (
     SlidingWindowPerturbationModel,
     perturbation_loss,
 )
+from .target_indication import (
+    IndicationEncoder,
+    TargetIndicationGeneticModel,
+    TargetIndicationModel,
+    text_embedding,
+)
 
 __all__ = [
-    "ContrastiveDrugEncoder",
+    "FourViewAlignmentModel",
+    "ProteinEncoder",
     "StructureEncoder",
     "TranscriptomeEncoder",
+    "aggregate_token",
     "info_nce_loss",
     "PatientStateEncoder",
     "CausalAttentionPatientEncoder",
@@ -35,4 +45,8 @@ __all__ = [
     "SlidingWindowPerturbationModel",
     "PerturbationDims",
     "perturbation_loss",
+    "IndicationEncoder",
+    "TargetIndicationModel",
+    "TargetIndicationGeneticModel",
+    "text_embedding",
 ]

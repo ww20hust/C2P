@@ -1,4 +1,4 @@
-"""Population-level adverse drug reaction model (Figure 4).
+"""Population-level adverse drug reaction model (Figure 5).
 
 A multi-output MLP predicts MedDRA high-level terms from a drug representation.
 The paper trains it with ten-fold cross-validation and evaluates out-of-fold

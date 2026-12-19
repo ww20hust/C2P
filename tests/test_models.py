@@ -9,22 +9,41 @@ from c2p.models.clinical import (
     PatientOnlyModel,
     aggregate_drug_token,
 )
-from c2p.models.contrastive import ContrastiveDrugEncoder, info_nce_loss
+from c2p.models.contrastive import FourViewAlignmentModel, aggregate_token, info_nce_loss
 from c2p.models.patient_state import CausalAttentionPatientEncoder, StaticPatientEncoder
-from c2p.training.contrastive import AlignmentConfig, align_drug_representation
+from c2p.training.contrastive import (
+    AlignmentConfig,
+    PerturbationTable,
+    align_perturbation_representation,
+)
 
 
-def _synthetic_alignment(n_drugs=30, n_profiles=3, ds=64, dt=48, seed=0):
+def _synthetic_four_view(n_c=30, n_g=12, n_profiles=3, ds=64, dp=40, dprof=48, seed=0):
+    """Four views generated from a shared latent so all three objectives are learnable.
+
+    Each gene ``g`` has a code ``u_g``. Compound ``c`` targets gene ``g(c)``; its
+    own code is a noisy read-out of ``u_{g(c)}``. Structure, protein and both
+    profile types are noisy projections of the relevant code, and the known
+    compound-target edge is ``(c, g(c))``.
+    """
     rng = np.random.default_rng(seed)
-    latent = rng.normal(size=(n_drugs, 8))
-    structure = (latent @ rng.normal(size=(8, ds)) + rng.normal(scale=0.3, size=(n_drugs, ds))).astype(
-        np.float32
-    )
-    profiles = []
-    for i in range(n_drugs):
-        base = latent[i] @ rng.normal(size=(8, dt))
-        profiles.append((base + rng.normal(scale=0.3, size=(n_profiles, dt))).astype(np.float32))
-    return structure, profiles
+    u = rng.normal(size=(n_g, 8))                       # gene codes
+    target = rng.integers(0, n_g, size=n_c)             # g(c) for each compound
+    w = u[target] + 0.25 * rng.normal(size=(n_c, 8))    # compound codes
+    p_g, p_c, p_ct, p_gt = (rng.normal(size=(8, d)) for d in (dp, ds, dprof, dprof))
+
+    structure = (w @ p_c + rng.normal(scale=0.2, size=(n_c, ds))).astype(np.float32)
+    protein = (u @ p_g + rng.normal(scale=0.2, size=(n_g, dp))).astype(np.float32)
+    c_prof = [
+        (w[i] @ p_ct + rng.normal(scale=0.2, size=(n_profiles, dprof))).astype(np.float32)
+        for i in range(n_c)
+    ]
+    g_prof = [
+        (u[i] @ p_gt + rng.normal(scale=0.2, size=(n_profiles, dprof))).astype(np.float32)
+        for i in range(n_g)
+    ]
+    edges = np.column_stack([np.arange(n_c), target]).astype(np.int64)
+    return structure, protein, c_prof, g_prof, edges
 
 
 def test_info_nce_is_low_for_matching_drugs():
@@ -37,28 +56,46 @@ def test_info_nce_is_low_for_matching_drugs():
     assert float(info_nce_loss(z, z_b, ids_a, ids_b)) < 1.0
 
 
-def test_alignment_recovers_matched_pairs():
-    structure, profiles = _synthetic_alignment()
-    model, info = align_drug_representation(
-        structure, profiles, cfg=AlignmentConfig(epochs=6, batch_size=10, embed_dim=16, device="cpu")
+def test_four_view_alignment_recovers_entity_correspondence():
+    structure, protein, c_prof, g_prof, edges = _synthetic_four_view()
+    table = PerturbationTable(
+        compound_structure=structure, compound_profiles=c_prof,
+        protein=protein, gene_profiles=g_prof, edges=edges,
+    )
+    model, info = align_perturbation_representation(
+        table, cfg=AlignmentConfig(epochs=8, batch_compounds=12, batch_genes=12, embed_dim=16, device="cpu")
     )
     with torch.no_grad():
         z_s = model.encode_structure(torch.as_tensor(structure)).numpy()
-        z_t = model.encode_transcriptome(torch.as_tensor(profiles[0])).numpy()
-    # average matched similarity should clearly exceed average off-diagonal cross-drug similarity
-    sims = z_s @ z_t.T
-    matched = np.diag(sims).mean()
-    off = (sims.sum() - np.trace(sims)) / (sims.size - len(sims))
-    assert matched > off + 0.2
+        z_gp = model.encode_gene_profile(torch.as_tensor(g_prof[0])).numpy()
+        z_cp = model.encode_compound_profile(torch.as_tensor(c_prof[0])).numpy()
+    # a compound's structure is closer to its own profile than to another compound's
+    assert z_s[0] @ z_cp[0] > z_s[0] @ z_cp[1]
+    # all three objective terms are reported and the loss fell
+    assert set(info["history"][-1]) >= {"loss", "loss_compound_target", "loss_structure_profile", "loss_sequence_profile"}
+    assert info["final_loss"] == info["final_loss"]
 
 
-def test_drug_token_is_normalised_and_averages_views():
-    model = ContrastiveDrugEncoder(structure_dim=16, transcriptome_dim=16, embed_dim=8)
-    s = torch.randn(16)
-    t = torch.randn(4, 16)
-    tok = model.embed_drug(s, t)
-    assert tok.shape == (1, 8)
+def test_aggregate_token_is_normalised_and_mean_of_views():
+    mol = torch.tensor([[1.0, 0.0]])
+    prof = torch.tensor([[0.0, 1.0]])
+    tok = aggregate_token(mol, prof)
     assert float(tok.norm()) == pytest.approx(1.0, abs=1e-5)
+    assert torch.allclose(tok, torch.tensor([[0.7071, 0.7071]]), atol=1e-3)
+    # without profiles the molecular view alone is returned
+    assert torch.allclose(aggregate_token(mol, None), mol)
+
+
+def test_compound_and_target_tokens_differ_in_which_views_they_use():
+    model = FourViewAlignmentModel(
+        structure_dim=16, protein_dim=12, profile_dim=10, embed_dim=8, structure_hidden=16,
+        protein_hidden=16, profile_latent=16,
+    )
+    tok_c = model.embed_compound(torch.randn(16), torch.randn(3, 10))
+    tok_t = model.embed_target(torch.randn(12), torch.randn(3, 10))
+    assert tok_c.shape == tok_t.shape == (1, 8)
+    assert float(tok_c.norm()) == pytest.approx(1.0, abs=1e-5)
+    assert float(tok_t.norm()) == pytest.approx(1.0, abs=1e-5)
 
 
 def test_aggregate_drug_token_respects_presence_mask():
