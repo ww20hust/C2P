@@ -1,0 +1,76 @@
+[c2p] PTC bundle: 313 observations, 26 patients ({'BLCA': 3, 'LUAD': 3, 'TNBC': 20}), 39 drugs, 978 genes
+[c2p] 20 splits x 3 arms; out = artifacts/ptc
+[split  0] structure        valid_pearson=0.2401 epochs= 22 (8.4s)
+[split  0] aligned          valid_pearson=0.2372 epochs= 15 (2.0s)
+[split  0] structure_seed2  valid_pearson=0.2415 epochs= 28 (3.0s)
+[split  1] structure        valid_pearson=0.1627 epochs= 15 (1.9s)
+[split  1] aligned          valid_pearson=0.1551 epochs= 15 (2.3s)
+[split  1] structure_seed2  valid_pearson=0.1509 epochs= 15 (1.9s)
+[split  2] structure        valid_pearson=0.1440 epochs= 15 (2.3s)
+[split  2] aligned          valid_pearson=0.1460 epochs= 15 (2.0s)
+[split  2] structure_seed2  valid_pearson=0.1433 epochs= 22 (2.6s)
+[split  3] structure        valid_pearson=0.1379 epochs= 22 (2.7s)
+[split  3] aligned          valid_pearson=0.1464 epochs= 36 (4.2s)
+[split  3] structure_seed2  valid_pearson=0.1398 epochs= 22 (2.5s)
+[split  4] structure        valid_pearson=0.1447 epochs= 15 (1.9s)
+[split  4] aligned          valid_pearson=0.1421 epochs= 15 (2.5s)
+[split  4] structure_seed2  valid_pearson=0.1404 epochs= 19 (2.7s)
+[split  5] structure        valid_pearson=0.1677 epochs= 24 (2.6s)
+[split  5] aligned          valid_pearson=0.1751 epochs= 30 (3.5s)
+[split  5] structure_seed2  valid_pearson=0.1675 epochs= 22 (2.6s)
+[split  6] structure        valid_pearson=0.1920 epochs= 22 (2.9s)
+[split  6] aligned          valid_pearson=0.2045 epochs= 53 (5.9s)
+[split  6] structure_seed2  valid_pearson=0.1950 epochs= 22 (3.2s)
+[split  7] structure        valid_pearson=0.1619 epochs= 22 (2.7s)
+[split  7] aligned          valid_pearson=0.1603 epochs= 24 (2.9s)
+[split  7] structure_seed2  valid_pearson=0.1549 epochs= 16 (1.9s)
+[split  8] structure        valid_pearson=0.1856 epochs= 15 (1.9s)
+[split  8] aligned          valid_pearson=0.1843 epochs= 15 (1.9s)
+[split  8] structure_seed2  valid_pearson=0.1846 epochs= 22 (2.9s)
+[split  9] structure        valid_pearson=0.2110 epochs= 31 (3.6s)
+[split  9] aligned          valid_pearson=0.2093 epochs= 15 (2.7s)
+[split  9] structure_seed2  valid_pearson=0.2086 epochs= 33 (4.1s)
+[split 10] structure        valid_pearson=0.1659 epochs= 15 (1.9s)
+[split 10] aligned          valid_pearson=0.1685 epochs= 15 (1.9s)
+[split 10] structure_seed2  valid_pearson=0.1658 epochs= 20 (2.7s)
+[split 11] structure        valid_pearson=0.1619 epochs= 15 (1.8s)
+[split 11] aligned          valid_pearson=0.1672 epochs= 15 (2.0s)
+[split 11] structure_seed2  valid_pearson=0.1677 epochs= 46 (5.9s)
+[split 12] structure        valid_pearson=0.1919 epochs= 31 (3.4s)
+[split 12] aligned          valid_pearson=0.1814 epochs= 15 (2.0s)
+[split 12] structure_seed2  valid_pearson=0.1717 epochs= 15 (1.8s)
+[split 13] structure        valid_pearson=0.1773 epochs= 15 (2.1s)
+[split 13] aligned          valid_pearson=0.1785 epochs= 15 (1.9s)
+[split 13] structure_seed2  valid_pearson=0.1760 epochs= 22 (2.6s)
+[split 14] structure        valid_pearson=0.1259 epochs= 15 (1.9s)
+[split 14] aligned          valid_pearson=0.1278 epochs= 22 (2.6s)
+[split 14] structure_seed2  valid_pearson=0.1212 epochs= 22 (3.0s)
+[split 15] structure        valid_pearson=0.1752 epochs= 14 (1.7s)
+[split 15] aligned          valid_pearson=0.1769 epochs= 33 (3.7s)
+[split 15] structure_seed2  valid_pearson=0.1724 epochs= 25 (2.8s)
+[split 16] structure        valid_pearson=0.1530 epochs= 15 (2.0s)
+[split 16] aligned          valid_pearson=0.1524 epochs= 15 (2.2s)
+[split 16] structure_seed2  valid_pearson=0.1543 epochs= 22 (2.5s)
+[split 17] structure        valid_pearson=0.2080 epochs= 15 (2.1s)
+[split 17] aligned          valid_pearson=0.2120 epochs= 30 (4.2s)
+[split 17] structure_seed2  valid_pearson=0.2092 epochs= 22 (2.6s)
+[split 18] structure        valid_pearson=0.1893 epochs= 15 (1.8s)
+[split 18] aligned          valid_pearson=0.1991 epochs= 30 (3.7s)
+[split 18] structure_seed2  valid_pearson=0.1900 epochs= 25 (3.0s)
+[split 19] structure        valid_pearson=0.1656 epochs= 22 (2.6s)
+[split 19] aligned          valid_pearson=0.1660 epochs= 22 (2.8s)
+[split 19] structure_seed2  valid_pearson=0.1853 epochs= 52 (6.6s)
+
+=== patient-centred change (primary) ===
+  noise floor |Δr| 95th pct : 0.0497
+  genes favouring aligned   : 697/978
+  significantly better/worse: 187 / 31
+  mean / median Δr          : +0.02215 / +0.02409
+  median r structure→aligned: 0.073 → 0.099
+
+=== raw change (secondary) ===
+  noise floor |Δr| 95th pct : 0.0224
+  genes favouring aligned   : 515/978; significant better/worse: 31 / 17
+  median r structure→aligned: 0.281 → 0.281
+
+[c2p] wrote artifacts/ptc in 176s

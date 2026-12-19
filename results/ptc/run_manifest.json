@@ -1,0 +1,55 @@
+{
+  "data": {
+    "n_drugs": 39,
+    "n_genes": 978,
+    "n_patients": 26,
+    "n_rows": 313,
+    "patients_per_cohort": {
+      "BLCA": 3,
+      "LUAD": 3,
+      "TNBC": 20
+    }
+  },
+  "parameters_aligned_arm": {
+    "decoder": 12360658,
+    "drug_projection": 66048,
+    "fusion": 51136384,
+    "qkv_projection": 6336,
+    "total": 63569426
+  },
+  "parameters_structure_arm": {
+    "decoder": 12360658,
+    "drug_projection": 0,
+    "fusion": 51136384,
+    "qkv_projection": 6336,
+    "total": 63503378
+  },
+  "training": {
+    "architecture": "sliding_window",
+    "arms": {
+      "aligned": {
+        "drug_input": "Ed128",
+        "seed": 1
+      },
+      "structure": {
+        "drug_input": "Ed512",
+        "seed": 1
+      },
+      "structure_seed2": {
+        "drug_input": "Ed512",
+        "seed": 2026
+      }
+    },
+    "arms_run": 60,
+    "batch_size": 16,
+    "device": "cuda (NVIDIA A100)",
+    "epochs": 100,
+    "lr": 0.0001,
+    "n_splits": 20,
+    "patience": 10,
+    "stopping_rule": "weights at the stopping epoch (validation Pearson, patience)",
+    "w_cos": 1.0,
+    "w_mse": 1.0,
+    "weight_decay": 0.0
+  }
+}

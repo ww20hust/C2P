@@ -98,19 +98,75 @@ def figure_adr(adr_summary: dict, out_path: str) -> None:
 
 
 def figure_organoid(organoid_summary: dict, out_path: str) -> None:
-    """Figure 6a parity plot of per-gene correlations."""
+    """Figure 6a-d: per-gene organoid correlations for the aligned vs structure arms.
+
+    ``organoid_summary`` needs ``corr_structure`` and ``corr_aligned`` (per-gene
+    mean Pearson r), ``diff`` (aligned − structure), ``gene_names``, and
+    optionally ``favours_aligned`` / ``favours_structure`` masks and
+    ``noise_floor``.
+    """
     plt = _mpl()
-    fig, ax = plt.subplots(figsize=(3.2, 3.0))
-    corr_s = organoid_summary["corr_structure"]
-    corr_a = organoid_summary["corr_aligned"]
-    lim = max(np.nanmax(corr_s), np.nanmax(corr_a)) * 1.05
-    ax.scatter(corr_s, corr_a, s=4, alpha=0.5, color=C_BLUE, linewidths=0)
-    ax.plot([0, lim], [0, lim], color="k", lw=0.6, ls="--")
-    ax.set_xlabel("structure-only correlation")
-    ax.set_ylabel("aligned drug-token correlation")
-    ax.set_title("Organoid gene response (Fig. 6a)", fontsize=8)
-    ax.set_xlim(min(0, np.nanmin(corr_s)), lim)
-    ax.set_ylim(min(0, np.nanmin(corr_a)), lim)
+    corr_s = np.asarray(organoid_summary["corr_structure"], dtype=float)
+    corr_a = np.asarray(organoid_summary["corr_aligned"], dtype=float)
+    diff = np.asarray(organoid_summary.get("diff", corr_a - corr_s), dtype=float)
+    genes = organoid_summary.get("gene_names") or [f"G{i}" for i in range(len(diff))]
+    floor = organoid_summary.get("noise_floor")
+    fav_a = np.asarray(organoid_summary.get("favours_aligned", np.zeros(len(diff), dtype=bool)), dtype=bool)
+    fav_s = np.asarray(organoid_summary.get("favours_structure", np.zeros(len(diff), dtype=bool)), dtype=bool)
+
+    fig, axes = plt.subplots(2, 2, figsize=(7.6, 6.4))
+
+    # a: parity scatter of per-gene correlations
+    ax = axes[0, 0]
+    lim = float(max(np.nanmax(corr_s), np.nanmax(corr_a))) * 1.05
+    lo = float(min(0.0, np.nanmin(corr_s), np.nanmin(corr_a)))
+    ax.scatter(corr_s[~(fav_a | fav_s)], corr_a[~(fav_a | fav_s)], s=5, alpha=0.35, color=C_GREY, linewidths=0)
+    ax.scatter(corr_s[fav_a], corr_a[fav_a], s=7, alpha=0.8, color=C_RED, linewidths=0, label="aligned better")
+    ax.scatter(corr_s[fav_s], corr_a[fav_s], s=7, alpha=0.8, color=C_BLUE, linewidths=0, label="structure better")
+    ax.plot([lo, lim], [lo, lim], color="k", lw=0.6, ls="--")
+    ax.set_xlabel("structure-only r")
+    ax.set_ylabel("aligned token r")
+    ax.set_title("a  per-gene correlation (patient-centred)", fontsize=8)
+    ax.legend(fontsize=5.5, loc="upper left")
+
+    # b: difference vs mean correlation, with the noise-floor band
+    ax = axes[0, 1]
+    mean_r = 0.5 * (corr_s + corr_a)
+    ax.scatter(mean_r, diff, s=5, alpha=0.5, color=C_BLUE, linewidths=0)
+    ax.axhline(0, color="k", lw=0.6)
+    if floor is not None:
+        ax.axhline(floor, color=C_RED, ls="--", lw=0.8)
+        ax.axhline(-floor, color=C_RED, ls="--", lw=0.8)
+        ax.text(0.01, floor, f" noise floor {floor:.4f}", color=C_RED, fontsize=5.5, va="bottom")
+    ax.set_xlabel("mean r of the two arms")
+    ax.set_ylabel("Δr (aligned − structure)")
+    ax.set_title("b  Δr versus predictive correlation", fontsize=8)
+
+    # c: distribution of gene-wise differences
+    ax = axes[1, 0]
+    ax.hist(diff[np.isfinite(diff)], bins=40, color=C_TEAL, alpha=0.85)
+    ax.axvline(0, color="k", lw=0.6)
+    ax.axvline(float(np.nanmedian(diff)), color=C_RED, lw=0.9,
+               label=f"median {np.nanmedian(diff):+.4f}")
+    ax.set_xlabel("Δr (aligned − structure)")
+    ax.set_ylabel("genes")
+    ax.set_title("c  distribution of gene-wise differences", fontsize=8)
+    ax.legend(fontsize=6)
+
+    # d: genes with the largest positive differences
+    ax = axes[1, 1]
+    order = np.argsort(-np.nan_to_num(diff, nan=-np.inf))[:14]
+    labels = [genes[i] for i in order][::-1]
+    vals = diff[order][::-1]
+    colors = [C_RED if fav_a[i] else C_GREY for i in order][::-1]
+    ax.barh(range(len(vals)), vals, color=colors, height=0.7)
+    ax.set_yticks(range(len(vals)))
+    ax.set_yticklabels(labels, fontsize=6)
+    if floor is not None:
+        ax.axvline(floor, color=C_RED, ls="--", lw=0.8)
+    ax.set_xlabel("Δr")
+    ax.set_title("d  top genes favouring the aligned token", fontsize=8)
+
     fig.tight_layout()
     fig.savefig(out_path)
     plt.close(fig)

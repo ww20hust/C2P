@@ -1,6 +1,16 @@
 # Data directory
 
-Place study inputs here per [../docs/DATA.md](../docs/DATA.md):
+`data/ptc/` ships with the repository so `scripts/run_demo.py` runs out of the box:
+
+```
+data/ptc/
+├── ptc_inputs.npz     prepared PTC bundle: Y (313x978), C_unq (26x978), Ec_unq (26x1280),
+│                      Ed512 (39x512), Ed128 (39x128), patient/drug indices, names, genes
+├── splits.json        the 20 frozen (patient, drug) hold-out splits
+└── NOTICE.unicure     attribution for the UniCure-derived inputs
+```
+
+Place further study inputs under `data/raw/` per [../docs/DATA.md](../docs/DATA.md):
 
 ```
 data/
@@ -15,12 +25,11 @@ data/
     ├── moa_labels.tsv              drug<TAB>moa
     ├── sider_hlt.parquet           drug, hlt, label (long format)
     ├── target_indication.parquet   gene, mesh_indication, stage, genetic_support
-    ├── ptc/                        UniCure PTC matrices (Figshare 29604914)
     └── clinical/
         ├── visits.parquet
         ├── prescriptions.parquet
         └── outcomes.parquet
 ```
 
-Nothing in `data/` is committed. The demo pipeline (`scripts/run_demo.py`) does not need
-this directory.
+`data/raw/` is not committed. The synthetic walkthrough (`scripts/run_synthetic.py`)
+does not need it.

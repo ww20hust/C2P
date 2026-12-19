@@ -65,10 +65,18 @@ adr:
   auroc_threshold: 0.6
 
 organoid:
+  # PTC protocol (Fig. 6): scripts/run_demo.py reads data/ptc/ptc_inputs.npz
+  bundle: data/ptc/ptc_inputs.npz
+  splits: data/ptc/splits.json
   n_splits: 20
   test_fraction: 0.2
-  seed_variation_threshold: 0.0497
+  valid_fraction: 0.1
+  split_seed0: 1000
   n_permutations: 10000
+  epochs: 100
+  patience: 10
+  batch_size: 16
+  lr: 0.0001
 
 clinical:
   task: binary

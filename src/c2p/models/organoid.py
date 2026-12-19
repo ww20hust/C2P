@@ -125,7 +125,12 @@ class SlidingWindowPerturbationModel(nn.Module):
     def __init__(self, dims: PerturbationDims | None = None):
         super().__init__()
         self.dims = dims = dims or PerturbationDims()
-        self.drug_proj = nn.Linear(dims.drug_dim, dims.work_dim)
+        # The aligned 128-d token is projected to the 512-d working width; the
+        # structure-only 512-d embedding already has that width and enters as is.
+        self.drug_proj = (
+            nn.Identity() if dims.drug_dim == dims.work_dim
+            else nn.Linear(dims.drug_dim, dims.work_dim)
+        )
         self.query = nn.Linear(dims.window, dims.attn_dim)
         self.key = nn.Linear(dims.window, dims.attn_dim)
         self.value = nn.Linear(dims.window, dims.attn_dim)

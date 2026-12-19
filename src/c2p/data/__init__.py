@@ -10,6 +10,6 @@ semantics.
 
 from __future__ import annotations
 
-from . import holdouts, organoid_ptc, schema, simulation, structure
+from . import holdouts, organoid_ptc, ptc_bundle, schema, simulation, structure
 
-__all__ = ["holdouts", "organoid_ptc", "schema", "simulation", "structure"]
+__all__ = ["holdouts", "organoid_ptc", "ptc_bundle", "schema", "simulation", "structure"]

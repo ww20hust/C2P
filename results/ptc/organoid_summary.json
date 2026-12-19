@@ -1,0 +1,33 @@
+{
+  "n_splits": 20,
+  "primary": {
+    "mean_delta_mse": 0.03594037031255056,
+    "mean_paired_diff": 0.022151367988440758,
+    "median_corr_aligned": 0.09864025444496013,
+    "median_corr_aligned_on_better": 0.1760255035483866,
+    "median_corr_structure": 0.07344957109775224,
+    "median_corr_structure_on_better": 0.09937233879773373,
+    "median_paired_diff": 0.02409435617032899,
+    "n_favours_aligned": 187,
+    "n_favours_structure": 31,
+    "n_genes": 978,
+    "n_genes_favouring_aligned": 697,
+    "noise_floor": 0.049723848299742655,
+    "readout": "patient-centred"
+  },
+  "secondary": {
+    "mean_delta_mse": 0.09237951469019912,
+    "mean_paired_diff": 0.000807315194259455,
+    "median_corr_aligned": 0.2814342441964401,
+    "median_corr_aligned_on_better": 0.37410830734057304,
+    "median_corr_structure": 0.28057407718861027,
+    "median_corr_structure_on_better": 0.3338209189170419,
+    "median_paired_diff": 0.00107163228627645,
+    "n_favours_aligned": 31,
+    "n_favours_structure": 17,
+    "n_genes": 978,
+    "n_genes_favouring_aligned": 515,
+    "noise_floor": 0.022361079685802584,
+    "readout": "raw"
+  }
+}

@@ -128,34 +128,55 @@ covers ≥ 10 positive drugs for it. Comparisons across the three representation
 HLTs shared by all three; the Friedman test gives average ranks and the Nemenyi /
 Bonferroni–Dunn critical differences are computed from the studentised range.
 
-## 6. Organoid response model
+## 6. Organoid response model (PTC, Figure 6)
 
 The model maps a patient's baseline state and one drug to that patient's expression of 978
-landmark genes after exposure. Inputs are a frozen 1280-d cell state and a frozen 128-d
-drug vector; the output is absolute log2 expression, and the predicted change is
-`Δ = prediction − control`.
+landmark genes after exposure. Inputs are the frozen 1,280-d UCE-LoRA control embedding
+(`Ec_unq`) and a frozen drug vector; the output is absolute log2 expression, and the
+predicted change is `Δ = prediction − control`.
 
-Interaction is windowed cross-attention rather than concatenation: the cell state is
-unfolded into 79 overlapping windows (window 32, stride 16) that act as queries, the drug
-vector is projected from 128 to 512 and unfolded into 31 windows that act as keys and
-values, and each cell window attends over the drug windows. The attention map is 79 × 31;
-the attended values flatten to 5056 and decode through the fusion block to 978 outputs.
-Most capacity sits in fusion and decoding (≈63.5 M of 63.57 M parameters); the drug side
-holds ≈66 k. A concatenation variant, `OrganoidPerturbationModel`, is kept as a compact
-baseline.
+**Two arms, one head.** The same `SlidingWindowPerturbationModel` is trained twice per
+split: with the 512-d structure-only drug vector (`Ed512`, entering at the working width
+without projection) and with the 128-d aligned token (`Ed128`, lifted to 512 by one
+`Linear`). Everything else is identical.
 
-Training minimises `MSE(prediction, target) + (1 − cos(Δpred, Δtrue))`, with Adam at
-1e-4, batch 16, early stopping on validation mean per-row Pearson correlation of the
-change, patience 10.
+Interaction is windowed cross-attention: the cell state is unfolded into 79 overlapping
+windows (window 32, stride 16) acting as queries; the drug vector is unfolded into 31
+windows acting as keys and values; each cell window attends over the drug windows. The
+attention map is 79 × 31; the attended values flatten to 5056 and decode to 978 outputs
+(63.57 M parameters, of which the drug side holds ≈66 k; `evaluation.organoid.parameter_table`).
 
-Holdouts are 20 random 20% row splits with 10% of the remainder for validation, subject to
-at least one training row per drug and two per patient. Scoring is per gene: both the
-predicted and observed changes have each patient's mean *training* response subtracted,
-and the predicted side uses the model's own predictions, so a model that emits one profile
-per patient scores zero. Per-gene correlations are averaged over splits and tested with a
-sign-flip permutation over splits plus Benjamini–Hochberg control, against an empirical
-seed-variation threshold (0.0497) measured by retraining the same representation with
-different seeds. MSE is reported as an effect size.
+**Training.** Loss `MSE(prediction, target) + (1 − cos(Δpred, Δtrue))`; Adam lr 1e-4,
+batch 16, max 100 epochs, early stopping patience 10 on validation mean per-row Pearson
+correlation of `pred − control` vs `Y − control`. Training batches are drawn by a shuffled
+`torch.utils.data.DataLoader` and validation by a second (unshuffled) `DataLoader` iterator,
+so the random stream is seed → initialisation → per-epoch shuffle → validation draw, as in
+the reference protocol. Prediction uses the weights at the stopping epoch. Arm seeds:
+structure 1, aligned 1, and a second structure arm with seed 2026 that provides the noise
+floor. Predictions are made on all 313 rows because the patient-centred readout needs each
+model's own mean over the patient's training rows.
+
+**Splits.** 20 random 20% row hold-outs (`train` 225 / `valid` 25 / `test` 63), drawn with
+`RandomState(1000 + s)`; a draw is rejected if any drug loses all training rows or any
+patient keeps fewer than two. The frozen splits ship in `data/ptc/splits.json` and
+regenerate exactly (`ptc_bundle.regenerate_splits`).
+
+**Readouts** (`evaluation/organoid.py`):
+
+- *Primary — patient-centred drug-specific change.* For each held-out row, both
+  `predicted_delta` and `observed_delta` have their patient's mean response over that
+  patient's **training** rows subtracted; the predicted side uses the model's own
+  predictions, so a drug-blind model scores zero.
+- *Secondary — raw change.* Same per-gene Pearson r without centring.
+- Per gene `r(g)` is the Pearson correlation over the 63 held-out rows, averaged over the
+  20 splits; `Δr(g) = r_aligned(g) − r_structure(g)`.
+- **Sign-flip permutation**: 10,000 random sign vectors over the 20 split-level
+  differences; two-sided `p = (1 + #{|null| ≥ |Δr|}) / (1 + 10,000)`; Benjamini–Hochberg
+  FDR across the 978 genes.
+- **Seed-noise floor**: the same readout on `structure_seed2 − structure`; the floor is
+  the 95th percentile of `|Δr_noise|`. A gene is significantly better under the aligned
+  token only if `Δr > floor` and `q < 0.05` (and significantly worse if `Δr < −floor`).
+- MSE is reported as an effect size (`delta_mse = MSE_structure − MSE_aligned`).
 
 The random row holdout is a completion setting — the same patient and drug may appear in
 training and test — so it measures interpolation within the observed patient and drug

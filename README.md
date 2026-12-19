@@ -35,7 +35,8 @@ C2P/
 │   │   ├── structure.py      molecular fingerprints (RDKit Morgan, hashed n-gram fallback)
 │   │   ├── holdouts.py       drug- / regimen-level holdout construction + leakage guards
 │   │   ├── schema.py         long-format EHR → padded patient tensors
-│   │   ├── organoid_ptc.py   loader for the public PTC (organoid) matrices
+│   │   ├── ptc_bundle.py     bundled PTC data loader + frozen train/valid/test splits
+│   │   ├── organoid_ptc.py   loader for raw PTC expression matrices (Figshare layout)
 │   │   └── simulation.py     synthetic cohorts with the study's shape (no real patients)
 │   ├── models/
 │   │   ├── contrastive.py    four-view encoders (structure, protein, compound & gene
@@ -44,15 +45,18 @@ C2P/
 │   │   ├── clinical.py       patient-only vs drug-informed outcome models
 │   │   ├── adverse_reactions.py  multi-output MLP for MedDRA HLT prediction
 │   │   ├── target_indication.py  target + indication (+ genetic-support text) progression model
-│   │   └── organoid.py       windowed cross-attention organoid response model
+│   │   └── organoid.py       sliding-window cross-attention response model (Fig. 6)
 │   ├── training/             alignment and clinical training loops
 │   ├── evaluation/           one module per results section (Figs 2–10, Table 1)
 │   ├── metrics.py            AUROC/AUPR/R²/MAE/Brier, retrieval, purity, statistics
 │   ├── figures.py            figure rendering from analysis output
 │   └── config.py             YAML config with ${interpolation}
 ├── scripts/
-│   ├── run_demo.py           end-to-end run on the synthetic cohort
-│   └── run_organoid.py       PTC (organoid) transcriptional-response analysis
+│   ├── run_demo.py           PTC demo: Fig. 6 end-to-end on the bundled PTC data
+│   └── run_synthetic.py      synthetic-cohort walkthrough of the other analyses
+├── data/ptc/                 bundled PTC inputs (313 obs, 26 patients, 39 drugs, 978 genes)
+│                             + the 20 frozen splits used by run_demo.py
+├── results/ptc/              reproduced Fig. 6 outputs (summary, per-gene tables, figure, log)
 ├── configs/config.yaml       paths, hyperparameters, demo settings
 ├── docs/                     method notes, data guide, results map
 └── tests/                    unit + integration tests
@@ -69,25 +73,49 @@ pip install -e .            # add ".[chem]" for RDKit, ".[dev]" for tests
 
 Requires Python ≥ 3.10. CPU is enough for the demo; CUDA/MPS are used automatically.
 
-## Quick start (no data needed)
+## Quick start: PTC organoid demo (Fig. 6)
 
-The demo runs every analysis stage on a **synthetic cohort** with the same structure as
-the study data (sizes, missingness, label sparsity, holdout semantics):
-
-```bash
-python scripts/run_demo.py
-```
-
-The organoid analysis runs on the public PTC matrices, or on a generated stand-in cohort:
+The repository ships the prepared PTC input bundle (`data/ptc/ptc_inputs.npz`, 1 MB):
+313 (patient, drug) observations from 26 patients and 39 drugs over 978 L1000 landmark
+genes, with each patient's control expression, the frozen 1,280-d UCE-LoRA control
+embedding, the 512-d structure-only drug vectors and the 128-d aligned drug tokens, plus
+the 20 frozen (patient, drug) hold-out splits. No download is needed.
 
 ```bash
-python scripts/run_organoid.py --ptc-dir data/raw/ptc     # requires the Figshare download
-python scripts/run_organoid.py --synthetic --reduced      # no download
+python scripts/run_demo.py                # 20 splits × 3 arms (~25–35 min on CPU, ~15–20 min on Apple GPU)
+python scripts/run_demo.py --splits 3 --epochs 15   # quick trial run (~1 min)
 ```
 
-Outputs land in `artifacts/demo/`: JSON metrics plus `fig2_four_view.png`,
-`fig4_target_indication.png`, `fig5_adr.png`, `fig10_holdout.png`. The numbers are
-illustrative, not the paper's results.
+For each split, two arms are trained through the same sliding-window cross-attention
+head — `structure` (512-d structure-only drug vector) and `aligned` (128-d aligned
+token) — plus a second-seed `structure` arm that gives the empirical seed-noise floor.
+Per gene, Pearson r is computed over the held-out rows between predicted and observed
+drug-induced changes; the primary readout is patient-centred, raw change is secondary.
+Genes are tested with a sign-flip permutation over splits and Benjamini–Hochberg FDR.
+
+Outputs land in `artifacts/ptc/`: `organoid_summary.json`, `per_gene_patient_centred.json`,
+`per_gene_raw.json`, `training_log.json`, `run_manifest.json` and `fig6_organoid.png`
+(4 panels: parity scatter, Δr vs mean r with the noise floor, Δr distribution, top genes).
+
+The outputs of the full 20-split run are committed in [`results/ptc/`](results/ptc/)
+(one A100, ~3 min). Patient-centred readout:
+
+| Metric | Value |
+|---|---:|
+| seed-noise floor | 0.0497 |
+| genes favouring the aligned token | 697 / 978 |
+| significantly better / worse | **187 / 31** |
+| mean / median Δr | **+0.02215 / +0.02409** |
+| median per-gene r, structure → aligned | **0.073 → 0.099** |
+
+Raw-change readout: 515 / 978 favouring aligned, 31 / 17 significant, median r 0.281 → 0.281.
+
+The other analyses (four-view alignment, target–indication progression, ADR prediction,
+clinical drug holdout) run on a synthetic cohort with the study's shape:
+
+```bash
+python scripts/run_synthetic.py           # → artifacts/demo/
+```
 
 ## Using your own data
 
@@ -161,10 +189,13 @@ of the test drug/combination are reserved for testing and excluded from training
 - **LINCS L1000** compound- and gene-perturbation transcriptomes: [CLUE](https://clue.io/) ·
   GEO [GSE92742](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE92742) (Phase I) ·
   [GSE70138](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE70138) (Phase II)
-- **Patient-derived tumour cluster (organoid) transcriptomes** — the public PTC release
-  from UniCure: [processed matrix](https://doi.org/10.6084/m9.figshare.29604914) ·
+- **Patient-derived tumour cluster (PTC / organoid) transcriptomes** — released with
+  UniCure: [processed matrix](https://doi.org/10.6084/m9.figshare.29604914) ·
   [weights and splits](https://doi.org/10.6084/m9.figshare.32077296) ·
-  [code](https://github.com/ZexiChen502/UniCure)
+  [code](https://github.com/ZexiChen502/UniCure). A prepared 1 MB subset (313 observations,
+  978 genes, control and perturbed expression, control cell embeddings, both drug-vector
+  sets, the 20 frozen splits) ships in `data/ptc/` so `scripts/run_demo.py` runs without a
+  download.
 - **SIDER** adverse-drug-reaction labels: <http://sideeffects.embl.de/download/>
 - **Protein sequences / ESM-2 embeddings**, **compound–target pairs** (ChEMBL, DrugBank,
   PubChem), **MeSH indications** and **genetic-support evidence** (Open Targets / GWAS
@@ -173,7 +204,8 @@ of the test drug/combination are reserved for testing and excluded from training
   see [docs/DATA.md](docs/DATA.md))
 - **Clinical cohorts** (CHAI, MMC, pan-cancer): available from the corresponding author
   on reasonable request, subject to data-access and privacy requirements. This repository
-  ships **no patient-level data**.
+  ships **no electronic health record data**; the only patient-derived data committed is
+  the de-identified PTC bundle in `data/ptc/` described above.
 
 Full download instructions, expected schemas and accession steps: [docs/DATA.md](docs/DATA.md).
 
@@ -184,7 +216,9 @@ Full download instructions, expected schemas and accession steps: [docs/DATA.md]
 - Cell-derived perturbation profiles depend on cell type, dose and exposure time.
 - Independent external validation and prospective evaluation are required before
   clinical use.
-- The demo's synthetic numbers are for pipeline verification only.
+- `scripts/run_demo.py` runs on the bundled PTC data (real inputs, 313 rows); a run on
+  different hardware reproduces the summary statistics but not necessarily the last digits.
+  `scripts/run_synthetic.py` numbers are for pipeline verification only.
 
 ## Citation
 

@@ -1,30 +1,43 @@
 """Organoid / PTC transcriptional-response evaluation (Figure 6).
 
-Design reproduced from the analysis:
-
-* 20 random 20% holdouts of (patient, drug) rows; from the remaining rows, 10%
-  form the validation split. Each drug keeps >= 1 training row and each patient
-  >= 2, so a three-row patient still has a usable mean.
+Protocol
+--------
+* 20 random 20% hold-outs of the 313 (patient, drug) rows (225 train / 25 validation
+  / 63 test); a draw is rejected if a drug loses all training rows or a patient
+  keeps fewer than two.
+* Each split trains two arms through the **same** perturbation head: a
+  structure-only drug vector versus the aligned structure ⊕ perturbation token.
+  A third arm (the structure arm trained with a second initialisation seed)
+  provides the empirical seed-noise floor.
 * The model outputs 978-d absolute expression on the log2 scale; the predicted
-  change is Δ = prediction − the patient's control.
-* Before scoring, both sides are **patient-centred**: each row has its patient's
-  mean response subtracted, computed over that patient's *training* rows only.
-  The predicted side uses the model's own predictions, never the observed mean.
-  A drug-blind model that emits the same profile for every drug of a patient
-  therefore yields an all-zero score and cannot gain from patient identity.
-* Per gene, Pearson correlation is computed on the held-out rows and averaged
-  across splits; significance uses a sign-flip permutation test over splits with
-  Benjamini–Hochberg control, and MSE is reported as an effect size.
+  change is ``pred_delta = prediction − control``.
+* Two per-gene readouts, Pearson r over the held-out rows:
+
+  ``raw``
+      ``pred_delta`` against ``Δ = Y − C``.
+  ``patient-centred`` (primary)
+      both sides have each patient's mean response subtracted, computed over
+      that patient's *training* rows only.  The predicted side uses the model's
+      own predictions, never the observed mean, so a drug-blind model that emits
+      one profile per patient scores zero.
+
+* Statistics: ``Δr(g) = mean_s [r_aligned,s(g) − r_structure,s(g)]``; a two-sided
+  sign-flip permutation test over the splits (10,000 sign vectors), Benjamini–
+  Hochberg FDR across genes, and the seed-noise floor (95th percentile of
+  ``|Δr_noise|`` from the second-seed structure arm).  A gene counts as better
+  under the aligned representation only if ``Δr > floor`` and ``q < 0.05``.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
 from ..metrics import benjamini_hochberg, pearson_per_column
 from ..models.organoid import PerturbationDims, SlidingWindowPerturbationModel  # noqa: F401
+
+READOUTS = ("ctr", "raw")
 
 
 # --------------------------------------------------------------------------- #
@@ -34,7 +47,8 @@ from ..models.organoid import PerturbationDims, SlidingWindowPerturbationModel  
 class SplitSpec:
     """Random (patient, drug) row holdouts.
 
-    Defaults target 313 observations: 225 training / 25 validation / 63 test rows.
+    Defaults target 313 observations: 225 training / 25 validation / 63 test rows,
+    drawn with ``numpy.random.RandomState(1000 + s)`` for split ``s``.
     """
 
     n_splits: int = 20
@@ -42,7 +56,7 @@ class SplitSpec:
     valid_fraction: float = 0.1
     min_train_per_drug: int = 1
     min_train_per_patient: int = 2
-    seed: int = 0
+    seed: int = 1000
 
     def __post_init__(self) -> None:
         if not 0.0 < self.test_fraction < 1.0:
@@ -60,6 +74,44 @@ def _meets_minimums(train: np.ndarray, keys: list[np.ndarray], minimums: list[in
     return True
 
 
+def _draw_one(
+    patient_ids: np.ndarray,
+    drug_ids: np.ndarray,
+    rng: np.random.RandomState,
+    test_fraction: float,
+    valid_fraction: float,
+    min_train_per_patient: int,
+    min_train_per_drug: int,
+    max_try: int = 5000,
+) -> dict[str, np.ndarray]:
+    n = len(patient_ids)
+    n_test = max(8, int(round(n * test_fraction)))
+    per_drug: dict[int, list[int]] = {}
+    per_pat: dict[int, list[int]] = {}
+    for i, (c, d) in enumerate(zip(patient_ids.tolist(), drug_ids.tolist())):
+        per_drug.setdefault(d, []).append(i)
+        per_pat.setdefault(c, []).append(i)
+    for _ in range(max_try):
+        test = set(rng.choice(n, size=n_test, replace=False).tolist())
+        if any(all(i in test for i in idxs) for idxs in per_drug.values()):
+            continue
+        rest = [i for i in range(n) if i not in test]
+        n_val = max(4, int(round(len(rest) * valid_fraction)))
+        valid = set(rng.choice(rest, size=n_val, replace=False).tolist())
+        train = [i for i in rest if i not in valid]
+        tr = set(train)
+        if any(sum(1 for i in idxs if i in tr) < min_train_per_drug for idxs in per_drug.values()):
+            continue
+        if any(sum(1 for i in idxs if i in tr) < min_train_per_patient for idxs in per_pat.values()):
+            continue
+        return {
+            "train": np.array(sorted(train)),
+            "valid": np.array(sorted(valid)),
+            "test": np.array(sorted(test)),
+        }
+    raise RuntimeError("could not draw a split meeting the training-row minima")
+
+
 def make_splits(
     patient_ids: np.ndarray,
     drug_ids: np.ndarray,
@@ -69,46 +121,33 @@ def make_splits(
 
     Patients and drugs may appear in training and test simultaneously: the
     setting is completion of unseen (patient, drug) cells for seen patients and
-    seen drugs, not extrapolation to new drugs or new patients.
+    seen drugs, not extrapolation to new drugs or new patients.  Split ``s`` uses
+    ``RandomState(spec.seed + s)``.
     """
     spec = spec or SplitSpec()
     patient_ids = np.asarray(patient_ids)
     drug_ids = np.asarray(drug_ids)
-    n = len(patient_ids)
-    rng = np.random.default_rng(spec.seed)
-    keys = [patient_ids, drug_ids]
-    minimums = [spec.min_train_per_patient, spec.min_train_per_drug]
-    splits: list[dict[str, np.ndarray]] = []
-
-    for _ in range(spec.n_splits):
-        for _attempt in range(1000):
-            test = rng.random(n) < spec.test_fraction
-            if test.sum() == 0:
-                continue
-            remaining = np.where(~test)[0]
-            n_valid = int(round(len(remaining) * spec.valid_fraction))
-            valid = rng.choice(remaining, size=n_valid, replace=False)
-            train = np.setdiff1d(remaining, valid)
-            if _meets_minimums(train, keys, minimums):
-                splits.append(
-                    {
-                        "train": np.sort(train),
-                        "valid": np.sort(valid),
-                        "test": np.sort(np.where(test)[0]),
-                    }
-                )
-                break
-        else:
-            raise RuntimeError(
-                "Could not draw a split meeting the minimum training rows per patient "
-                "and drug; relax SplitSpec.min_train_per_* or lower test_fraction."
-            )
-    return splits
+    return [
+        _draw_one(
+            patient_ids, drug_ids, np.random.RandomState(spec.seed + s),
+            spec.test_fraction, spec.valid_fraction,
+            spec.min_train_per_patient, spec.min_train_per_drug,
+        )
+        for s in range(spec.n_splits)
+    ]
 
 
 # --------------------------------------------------------------------------- #
 # Patient centring
 # --------------------------------------------------------------------------- #
+def patient_offsets(values: np.ndarray, patient_ids: np.ndarray, train_idx: np.ndarray) -> dict[int, np.ndarray]:
+    """Per-patient mean of ``values`` over that patient's rows in ``train_idx``."""
+    return {
+        int(p): values[train_idx[patient_ids[train_idx] == p]].mean(axis=0)
+        for p in np.unique(patient_ids[train_idx])
+    }
+
+
 def patient_centred_scores(
     predicted_delta: np.ndarray,
     observed_delta: np.ndarray,
@@ -117,23 +156,74 @@ def patient_centred_scores(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Subtract each patient's mean *training* response from both sides.
 
-    ``predicted_delta`` and ``observed_delta`` are (n_rows, n_genes). The offset
-    for patient *c* is the mean over rows of *c* that are in ``train_idx``.
+    ``predicted_delta`` and ``observed_delta`` are full-length (n_rows, n_genes)
+    arrays indexed by the same rows as ``patient_ids``; ``train_idx`` are row
+    indices into those arrays.  The offset for patient *c* is the mean over rows
+    of *c* that are in ``train_idx`` and is applied to every row of *c*.  A
+    patient with no training rows is left unchanged.
     """
     predicted = np.array(predicted_delta, dtype=np.float64, copy=True)
     observed = np.array(observed_delta, dtype=np.float64, copy=True)
-    for patient in np.unique(patient_ids):
-        rows = np.where(patient_ids == patient)[0]
-        train_rows = np.intersect1d(rows, train_idx)
-        if len(train_rows) == 0:
-            continue
-        predicted[rows] -= predicted[train_rows].mean(axis=0, keepdims=True)
-        observed[rows] -= observed[train_rows].mean(axis=0, keepdims=True)
+    offsets_p = patient_offsets(predicted, patient_ids, train_idx)
+    offsets_o = patient_offsets(observed, patient_ids, train_idx)
+    for p, off in offsets_p.items():
+        rows = patient_ids == p
+        predicted[rows] -= off
+        observed[rows] -= offsets_o[p]
     return predicted, observed
 
 
 # --------------------------------------------------------------------------- #
-# Per-gene statistics
+# Per-split, per-gene metrics
+# --------------------------------------------------------------------------- #
+@dataclass
+class ArmMetrics:
+    """Per-split, per-gene metrics for one arm (rows = splits, cols = genes)."""
+
+    r_ctr: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
+    r_raw: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
+    mse_ctr: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
+    mse_raw: np.ndarray = field(default_factory=lambda: np.empty((0, 0)))
+
+
+def split_gene_metrics(
+    pred_all: np.ndarray,
+    bundle,
+    split: dict[str, np.ndarray],
+) -> dict[str, np.ndarray]:
+    """Per-gene r and MSE for one split and one arm from predictions on all rows.
+
+    ``pred_all`` is (n_rows, n_genes) absolute predicted expression (log2).
+    Returns ``{'r_ctr', 'r_raw', 'mse_ctr', 'mse_raw'}`` arrays of length n_genes.
+    """
+    patient = np.asarray(bundle.patient)
+    control = bundle.control
+    observed_delta = bundle.Y - control
+    predicted_delta = np.asarray(pred_all, dtype=np.float64) - control
+    train_idx, test_idx = np.asarray(split["train"]), np.asarray(split["test"])
+
+    p_ctr, t_ctr = patient_centred_scores(predicted_delta, observed_delta, patient, train_idx)
+    out = {}
+    for name, p, t in (
+        ("raw", predicted_delta[test_idx], observed_delta[test_idx]),
+        ("ctr", p_ctr[test_idx], t_ctr[test_idx]),
+    ):
+        out[f"r_{name}"] = pearson_per_column(p, t)
+        out[f"mse_{name}"] = np.mean((p - t) ** 2, axis=0)
+    return out
+
+
+def stack_arm_metrics(per_split: list[dict[str, np.ndarray]]) -> ArmMetrics:
+    return ArmMetrics(
+        r_ctr=np.stack([m["r_ctr"] for m in per_split]),
+        r_raw=np.stack([m["r_raw"] for m in per_split]),
+        mse_ctr=np.stack([m["mse_ctr"] for m in per_split]),
+        mse_raw=np.stack([m["mse_raw"] for m in per_split]),
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Gene-level statistics
 # --------------------------------------------------------------------------- #
 @dataclass
 class GeneTestResult:
@@ -143,88 +233,161 @@ class GeneTestResult:
     split_differences: np.ndarray   # (n_splits, n_genes)
     mse_aligned: np.ndarray
     mse_structure: np.ndarray
+    noise_floor: float = 0.0
+    pvalues: np.ndarray | None = None
+    qvalues: np.ndarray | None = None
+    noise_delta_r: np.ndarray | None = None
 
     @property
     def diff(self) -> np.ndarray:
         return self.corr_aligned - self.corr_structure
 
+    @property
+    def favours_aligned(self) -> np.ndarray:
+        return (self.diff > self.noise_floor) & (self.qvalues < 0.05)
+
+    @property
+    def favours_structure(self) -> np.ndarray:
+        return (self.diff < -self.noise_floor) & (self.qvalues < 0.05)
+
     def summary(self) -> dict:
+        n_align = int(self.favours_aligned.sum())
+        n_struct = int(self.favours_structure.sum())
+        diff = self.diff
+        better = self.favours_aligned
         return {
             "n_genes": len(self.gene_names),
+            "noise_floor": float(self.noise_floor),
+            "n_genes_favouring_aligned": int(np.sum(diff > 0)),
+            "n_favours_aligned": n_align,
+            "n_favours_structure": n_struct,
             "median_corr_aligned": float(np.nanmedian(self.corr_aligned)),
             "median_corr_structure": float(np.nanmedian(self.corr_structure)),
-            "mean_paired_diff": float(np.nanmean(self.diff)),
-            "n_genes_favouring_aligned": int(np.sum(self.diff > 0)),
+            "mean_paired_diff": float(np.nanmean(diff)),
+            "median_paired_diff": float(np.nanmedian(diff)),
+            "median_corr_aligned_on_better": float(np.nanmedian(self.corr_aligned[better])) if n_align else None,
+            "median_corr_structure_on_better": float(np.nanmedian(self.corr_structure[better])) if n_align else None,
+            "mean_delta_mse": float(np.nanmean(self.mse_structure - self.mse_aligned)),
         }
 
+    def per_gene_table(self) -> list[dict]:
+        rows = []
+        for g, name in enumerate(self.gene_names):
+            if self.favours_aligned[g]:
+                fav = "aligned"
+            elif self.favours_structure[g]:
+                fav = "structure"
+            else:
+                fav = "ns"
+            rows.append(
+                {
+                    "gene": name,
+                    "r_structure": float(self.corr_structure[g]),
+                    "r_aligned": float(self.corr_aligned[g]),
+                    "delta_r": float(self.diff[g]),
+                    "p_permutation": float(self.pvalues[g]),
+                    "q_BH": float(self.qvalues[g]),
+                    "mse_structure": float(self.mse_structure[g]),
+                    "mse_aligned": float(self.mse_aligned[g]),
+                    "delta_mse": float(self.mse_structure[g] - self.mse_aligned[g]),
+                    "noise_floor": float(self.noise_floor),
+                    "beats_noise_floor": bool(abs(self.diff[g]) > self.noise_floor),
+                    "favours": fav,
+                }
+            )
+        rows.sort(key=lambda r: -r["delta_r"])
+        return rows
 
-def evaluate_splits(
-    run_split,
-    patient_ids: np.ndarray,
-    drug_ids: np.ndarray,
-    gene_names: list[str],
-    spec: SplitSpec | None = None,
-) -> GeneTestResult:
-    """Run every split and aggregate per-gene correlation.
 
-    ``run_split(test_idx, train_idx, arm)`` returns ``(pred_delta, obs_delta)``
-    for the test rows of one arm, with shape ``(n_test, n_genes)``. Keeping the
-    model call behind a callback lets the same harness score any architecture and
-    keeps the statistics independent of the training code.
+def sign_flip_pvalues(differences: np.ndarray, n_perm: int = 10_000, seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """Two-sided sign-flip permutation test per column of a (n_splits, n_genes) matrix.
+
+    Each column's mean difference is compared with the null obtained by randomly
+    flipping the sign of each split-level difference: ``p = (1 + #{|null| >= |obs|}) / (1 + n_perm)``.
+    Returns ``(observed_mean, pvalues)``.
     """
-    spec = spec or SplitSpec()
-    splits = make_splits(patient_ids, drug_ids, spec)
-    corr_a, corr_b, mse_a, mse_b = [], [], [], []
+    diffs = np.nan_to_num(np.asarray(differences, dtype=np.float64))
+    n = diffs.shape[0]
+    rng = np.random.RandomState(seed)
+    signs = rng.choice([-1.0, 1.0], size=(n_perm, n))
+    obs = diffs.mean(axis=0)
+    null = (signs @ diffs) / n
+    p = (1 + (np.abs(null) >= np.abs(obs)).sum(axis=0)) / (1 + n_perm)
+    return obs, p
 
-    for split in splits:
-        test = split["test"]
-        pred_a, obs = run_split(test, split["train"], arm="aligned")
-        pred_b, _ = run_split(test, split["train"], arm="structure")
-        obs = np.asarray(obs, dtype=np.float64)
-        p_a, t_a = patient_centred_scores(pred_a, obs, patient_ids[test], split["train"])
-        p_b, t_b = patient_centred_scores(pred_b, obs, patient_ids[test], split["train"])
-        corr_a.append(pearson_per_column(p_a, t_a))
-        corr_b.append(pearson_per_column(p_b, t_b))
-        mse_a.append(np.mean((p_a - t_a) ** 2, axis=0))
-        mse_b.append(np.mean((p_b - t_b) ** 2, axis=0))
 
-    stack_a, stack_b = np.stack(corr_a), np.stack(corr_b)
+def noise_floor_from(
+    noise_r: np.ndarray, base_r: np.ndarray, n_perm: int = 10_000, seed: int = 0
+) -> tuple[float, np.ndarray]:
+    """Seed-noise floor: 95th percentile of ``|Δr|`` between two seeds of one arm."""
+    noise_delta, _ = sign_flip_pvalues(noise_r - base_r, n_perm=n_perm, seed=seed)
+    return float(np.nanpercentile(np.abs(noise_delta), 95)), noise_delta
+
+
+def gene_contrast(
+    aligned: ArmMetrics,
+    structure: ArmMetrics,
+    genes: list[str],
+    readout: str = "ctr",
+    noise_arm: ArmMetrics | None = None,
+    noise_floor: float | None = None,
+    n_perm: int = 10_000,
+    seed: int = 0,
+) -> GeneTestResult:
+    """Aligned-minus-structure per-gene contrast for one readout.
+
+    ``readout`` is ``'ctr'`` (patient-centred, primary) or ``'raw'``.
+    ``noise_floor`` is measured from a second-seed structure arm via
+    :func:`noise_floor_from` when not supplied.
+    """
+    if readout not in READOUTS:
+        raise ValueError(f"readout must be one of {READOUTS}")
+    r_a = getattr(aligned, f"r_{readout}")
+    r_s = getattr(structure, f"r_{readout}")
+    mse_a = np.nanmean(getattr(aligned, f"mse_{readout}"), axis=0)
+    mse_s = np.nanmean(getattr(structure, f"mse_{readout}"), axis=0)
+    diff_matrix = r_a - r_s
+    diff, pvals = sign_flip_pvalues(diff_matrix, n_perm=n_perm, seed=seed)
+    qvals = benjamini_hochberg(pvals)
+    noise_delta = None
+    if noise_floor is None:
+        if noise_arm is None:
+            raise ValueError("provide noise_floor or noise_arm")
+        noise_floor, noise_delta = noise_floor_from(
+            getattr(noise_arm, f"r_{readout}"), r_s, n_perm=n_perm, seed=seed
+        )
     return GeneTestResult(
-        gene_names=list(gene_names),
-        corr_aligned=np.nanmean(stack_a, axis=0),
-        corr_structure=np.nanmean(stack_b, axis=0),
-        split_differences=stack_a - stack_b,
-        mse_aligned=np.nanmean(np.stack(mse_a), axis=0),
-        mse_structure=np.nanmean(np.stack(mse_b), axis=0),
+        gene_names=list(genes),
+        corr_aligned=np.nanmean(r_a, axis=0),
+        corr_structure=np.nanmean(r_s, axis=0),
+        split_differences=diff_matrix,
+        mse_aligned=mse_a,
+        mse_structure=mse_s,
+        noise_floor=float(noise_floor),
+        pvalues=pvals,
+        qvalues=qvals,
+        noise_delta_r=noise_delta,
     )
 
 
 def sign_flip_gene_tests(
     result: GeneTestResult,
-    seed_threshold: float = 0.0497,
+    seed_threshold: float | None = None,
     n_perm: int = 10_000,
     alpha: float = 0.05,
     seed: int = 0,
 ) -> dict:
-    """Figure 6b-c: per-gene significance against seed variation.
+    """Per-gene significance for a :class:`GeneTestResult`.
 
-    For each gene the observed mean paired difference across splits is compared
-    with a null built by randomly flipping the sign of each split-level
-    deviation — a paired test that keeps the training-seed structure. A gene
-    counts only if it passes the FDR threshold *and* exceeds the empirical
-    same-representation seed-variation threshold.
+    Recomputes the sign-flip p-values and BH q-values from
+    ``result.split_differences`` and applies the noise floor.  Returns a dict
+    with the masks and counts.
     """
-    sd = np.asarray(result.split_differences, dtype=np.float64)
-    diff = result.diff
-    rng = np.random.default_rng(seed)
-    signs = rng.choice([-1.0, 1.0], size=(n_perm, sd.shape[0]))
-    null = signs @ sd / sd.shape[0]                 # (n_perm, n_genes)
-    abs_obs = np.abs(diff)
-    abs_null = np.abs(null)
-    pvals = ((abs_null >= abs_obs[None, :]).sum(axis=0) + 1) / (n_perm + 1)
+    diff, pvals = sign_flip_pvalues(result.split_differences, n_perm=n_perm, seed=seed)
     qvals = benjamini_hochberg(pvals)
-    favours_aligned = (qvals < alpha) & (diff > seed_threshold)
-    favours_structure = (qvals < alpha) & (diff < -seed_threshold)
+    floor = result.noise_floor if seed_threshold is None else seed_threshold
+    favours_aligned = (qvals < alpha) & (diff > floor)
+    favours_structure = (qvals < alpha) & (diff < -floor)
     return {
         "diff": diff,
         "pvalues": pvals,
@@ -233,7 +396,7 @@ def sign_flip_gene_tests(
         "favours_structure": favours_structure,
         "n_favours_aligned": int(favours_aligned.sum()),
         "n_favours_structure": int(favours_structure.sum()),
-        "seed_threshold": seed_threshold,
+        "seed_threshold": floor,
         "mse_aligned": result.mse_aligned,
         "mse_structure": result.mse_structure,
     }
@@ -251,6 +414,61 @@ def top_genes(result: GeneTestResult, n: int = 14) -> list[dict]:
         }
         for i in order
     ]
+
+
+# --------------------------------------------------------------------------- #
+# Whole-protocol orchestration
+# --------------------------------------------------------------------------- #
+@dataclass
+class PTCAnalysisResult:
+    genes: list[str]
+    primary: GeneTestResult        # patient-centred
+    raw: GeneTestResult            # raw change (secondary)
+    arms_metrics: dict[str, ArmMetrics]
+
+    def summary(self) -> dict:
+        return {
+            "primary": {"readout": "patient-centred", **self.primary.summary()},
+            "secondary": {"readout": "raw", **self.raw.summary()},
+            "n_splits": int(self.primary.split_differences.shape[0]),
+        }
+
+
+def run_ptc_protocol(
+    bundle,
+    splits: list[dict[str, np.ndarray]],
+    train_and_predict,
+    n_perm: int = 10_000,
+    seed: int = 0,
+    progress=None,
+) -> PTCAnalysisResult:
+    """Run every split and arm and return the gene-level analysis.
+
+    ``train_and_predict(arm, seed, split)`` must return predictions on **all**
+    rows for that arm/split: ``'structure'`` (seed 1), ``'aligned'`` (seed 1) and
+    ``'structure_seed2'`` (seed 2026, the noise-floor arm).
+    """
+    per_arm: dict[str, list[dict[str, np.ndarray]]] = {
+        "structure": [], "aligned": [], "structure_seed2": []
+    }
+    for s, split in enumerate(splits):
+        for arm_key in ("structure", "aligned", "structure_seed2"):
+            if progress:
+                progress({"split": s, "arm": arm_key, "n_splits": len(splits)})
+            pred = train_and_predict(arm_key, split)
+            per_arm[arm_key].append(split_gene_metrics(pred, bundle, split))
+
+    arms = {k: stack_arm_metrics(v) for k, v in per_arm.items()}
+    genes = list(bundle.genes)
+    primary = gene_contrast(
+        arms["aligned"], arms["structure"], genes, readout="ctr",
+        noise_arm=arms["structure_seed2"], n_perm=n_perm, seed=seed,
+    )
+    raw = gene_contrast(
+        arms["aligned"], arms["structure"], genes, readout="raw",
+        noise_arm=arms["structure_seed2"], n_perm=n_perm, seed=seed,
+    )
+    return PTCAnalysisResult(genes=genes, primary=primary, raw=raw, arms_metrics=arms)
 
 
 # --------------------------------------------------------------------------- #

@@ -48,7 +48,7 @@ drug holdouts, Table 1 pan-cancer mortality.
 | Fig. 5e | per-SOC paired Wilcoxon, BH (21 SOCs) | `evaluation.adverse_reactions.soc_paired_tests` |
 | Fig. 5f | signals per compound by percentile bin | `evaluation.adverse_reactions.percentile_bin_signals` |
 | Fig. 5g | failure-item concordance enrichment (HLT, HLGT, SOC matching) | `evaluation.adverse_reactions.failure_concordance_enrichment` |
-| Fig. 6a–d | per-gene organoid correlations | `evaluation.organoid.evaluate_splits`, `sign_flip_gene_tests`, `top_genes`; data via `data.organoid_ptc` |
+| Fig. 6a–d | per-gene organoid correlations | `scripts/run_demo.py` on the bundled PTC data (`data.ptc_bundle`): `training.organoid.train_ptc_arm`, `evaluation.organoid.split_gene_metrics`, `gene_contrast`, `noise_floor_from`, `figures.figure_organoid`; reproduced outputs in `results/ptc/` (187 / 31 significant, mean Δr +0.02215, median r 0.073 → 0.099) |
 | Fig. 7a–b | 6/12-month PFS for held-out immunotherapy regimens; landmark curve | `evaluation.clinical_holdout.evaluate_drug_holdout`, `landmark_curve` |
 | Fig. 7c | 6/12-month OS, pooled eligible held-out treatments | `evaluate_drug_holdout` with OS endpoints |
 | Fig. 7d–h | ADR AUROC across 14/28/56/112-day windows; patient-random vs unseen-treatment | `evaluate_drug_holdout` with `task="binary"` |
@@ -74,8 +74,9 @@ drug holdouts, Table 1 pan-cancer mortality.
 - **Evaluable HLT**: at least ten positive drugs within that representation's coverage.
 - **Win rate**: fraction of sub-tasks where Δ > 0; two-sided exact binomial sign test vs
   50% (`binomial_sign_test`).
-- **Organoid seed-variation threshold**: genes count only if `|Δ|` exceeds the
-  95th-percentile same-representation, different-seed variation (0.0497 in the paper).
+- **Organoid seed-noise floor**: 95th percentile of `|Δr|` between two seeds of the
+  structure arm; genes count only if `|Δr|` exceeds it and `q < 0.05` (0.0497 in the
+  manuscript for the patient-centred readout).
 - **Permutation nulls**: sign-flip for paired gene differences; drug–HLT reassignment for
   failure concordance; both seeded and reproducible.
 
@@ -95,4 +96,8 @@ drug holdouts, Table 1 pan-cancer mortality.
   ~0.1%. The structural-only arm is a 512-d embedding presented at the same input width
   (`PerturbationDims.structure_only()`).
 - Organoid evaluation is patient-centred with offsets taken from each patient's training
-  rows, on both the predicted and observed side, so a drug-blind model scores zero.
+  rows, on both the predicted and observed side, so a drug-blind model scores zero. The
+  bundled PTC inputs (`data/ptc/ptc_inputs.npz`: control and perturbed expression, control
+  UCE-LoRA embeddings, structure-only and aligned drug vectors) and the 20 frozen splits
+  ship with the repository, so `scripts/run_demo.py` runs the full Fig. 6 protocol without
+  a download.

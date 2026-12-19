@@ -1,0 +1,16 @@
+Attribution for the prepared PTC inputs in this directory
+=========================================================
+
+data/ptc/ptc_inputs.npz and data/ptc/splits.json are a compact, prepared form of the
+patient-derived tumour cell (PTC) drug-perturbation data released with UniCure:
+
+- UniCure: A Multi-Modal Model for Predicting Personalized Cancer Therapy Response
+  Chen et al., Cancer Cell (2026), doi:10.1016/j.ccell.2026.07.010
+  Data / model release: https://doi.org/10.6084/m9.figshare.32077296
+  Code (Apache-2.0): https://github.com/ZexiChen502/UniCure
+
+Contents of the bundle: perturbed expression (Y), per-patient control expression
+(C_unq), frozen UCE-LoRA control embeddings (Ec_unq) and the two drug-vector sets
+(Ed512: structure-only; Ed128: aligned structure + perturbation token), for 313
+(patient, drug) observations from 26 patients and 39 drugs over 978 L1000 landmark
+genes.  See docs/DATA.md section 7 for composition, preprocessing and limits.

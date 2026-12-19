@@ -19,10 +19,16 @@ leakage guards, token aggregation, causal masking and a short alignment run.
 ## Demo
 
 ```bash
-python scripts/run_demo.py --patients 400 --drugs 20 --epochs 3 --out /tmp/c2p-demo
+python scripts/run_demo.py --splits 3 --epochs 15 --out /tmp/c2p-ptc   # PTC, quick trial
+python scripts/run_demo.py --out artifacts/ptc                          # PTC, full 20 splits x 3 arms
+python scripts/run_synthetic.py --patients 400 --drugs 20 --epochs 3 --out /tmp/c2p-demo
 ```
 
-Writes JSON results and three figures to the output directory.
+`run_demo.py` trains on the bundled PTC data (`data/ptc/`) and writes the Fig. 6 outputs
+(the committed copy of a full run is in `results/ptc/`);
+`run_synthetic.py` walks through the other analyses on a synthetic cohort. `pytest`
+includes a PTC bundle test that checks the frozen splits regenerate exactly from the seed
+rule and that the patient-centred readout zeroes a drug-blind predictor.
 
 ## Layout conventions
 
@@ -31,8 +37,9 @@ Writes JSON results and three figures to the output directory.
   live in `c2p.config` and `scripts/`.
 - Evaluation functions return plain dataclasses/dicts that are JSON-serialisable, so results
   can be archived next to figures.
-- No patient-level data in the repository, ever. `.gitignore` excludes `data/`,
-  `artifacts/` and model checkpoint formats.
+- The only data committed is the prepared, de-identified PTC bundle under `data/ptc/`
+  (needed for the demo); `.gitignore` excludes `data/raw/`, `artifacts/` and model
+  checkpoint formats.
 
 ## Adding a new analysis
 

@@ -1,8 +1,10 @@
 # Data guide
 
-This repository ships **no patient-level data**. Everything below is either public or
-access-controlled; this file lists exact sources, licences and the expected on-disk
-format so the pipeline can be pointed at real data.
+This repository ships **no electronic health record data**. The only patient-derived data
+committed is the prepared, de-identified PTC bundle in `data/ptc/` (§7), which is derived
+from the UniCure release and lets `scripts/run_demo.py` run without a download. Everything
+else below is either public or access-controlled; this file lists exact sources, licences
+and the expected on-disk format so the pipeline can be pointed at real data.
 
 ## 1. Perturbation transcriptomes (public)
 
@@ -147,9 +149,9 @@ closest to those times within days 30–150, 90–270 and 270–460 after `t`.
 
 DrugBank and MedDRA are licence-gated; check each terms of use before redistribution.
 De-identify clinical data before analysis and never commit it to this repository
-(`.gitignore` excludes `data/`, `artifacts/` and checkpoint formats).
+(`.gitignore` excludes `data/raw/`, `artifacts/` and checkpoint formats).
 
-## 7. Patient-derived tumour organoid (PTC) data — public
+## 7. Patient-derived tumour organoid (PTC) data
 
 The organoid analysis uses the **PTC drug-perturbation transcriptomes released with
 UniCure** (Chen et al., *Cancer Cell* 2026, doi:10.1016/j.ccell.2026.07.010). Bulk RNA-seq
@@ -190,27 +192,53 @@ the same order in all three cohorts, so the matrices concatenate directly.
 - Each patient's matched control is the untreated profile from the same cohort
   (`PTCConfig.control_labels`, default DMSO / control / vehicle).
 
+### Bundled prepared inputs (`data/ptc/`)
+
+The repository ships a prepared 1 MB bundle so `scripts/run_demo.py` runs without any
+download:
+
+| File | Content |
+|---|---|
+| `data/ptc/ptc_inputs.npz` | `Y` 313×978 perturbed expression (log2); `C_unq` 26×978 control expression; `Ec_unq` 26×1280 control UCE-LoRA cell embeddings; `Ed512` 39×512 structure-only drug vectors; `Ed128` 39×128 aligned drug tokens; `patient`/`drug` row→entity indices; `patients`, `drugs`, `genes` names |
+| `data/ptc/splits.json` | the 20 frozen splits (`train` 225 / `valid` 25 / `test` 63 row indices), reproduced exactly by `c2p.data.ptc_bundle.regenerate_splits` (RNG `RandomState(1000 + s)`) |
+| `data/ptc/NOTICE.unicure` | attribution for the UniCure-derived inputs |
+
+`c2p.data.ptc_bundle.load_ptc_bundle()` exposes row-aligned views: `bundle.control`
+(313×978), `bundle.delta` (= `Y − control`), `bundle.cell_state` (313×1280),
+`bundle.drug_token` (313×128), `bundle.drug_structure` (313×512).
+
 ### Two frozen inputs
 
 | Input | Dimension | Source |
 |---|---|---|
-| Cell state | 1280 | UCE-LoRA embedding of the patient's control profile, L2-normalised, one per patient |
-| Drug vector | 128 | Aligned structure ⊕ perturbation embedding, L2-normalised, one per drug |
+| Cell state | 1280 | UCE-LoRA embedding of the patient's control profile, L2-normalised, one per patient (TNBC repeats averaged and re-normalised) |
+| Drug vector | 512 (structure) / 128 (aligned) | `Ed512`: structure-only embedding; `Ed128`: aligned structure ⊕ perturbation token, L2-normalised |
 
-Both are supplied as inputs and are not trained. If the UniCure cell embeddings are not
-available, `scripts/run_organoid.py` builds a fixed random projection of the control
-expression so the model and evaluation still run; substitute the UCE embeddings for
-results comparable to the original analysis.
+Both are supplied as inputs and are not trained. The aligned 128-d token is lifted to the
+512-d working width by one `Linear`; the structure-only 512-d vector enters at that width
+without projection, so the two arms share the same sliding-window head.
+
+`c2p.data.organoid_ptc.load_ptc_observations()` is a separate loader for the raw
+Figshare expression matrices (LUAD/BLCA/TNBC cohorts) when rebuilding the bundle from the
+upstream release.
+
+### From raw release to bundle
+
+`load_ptc_observations` documents the raw layout; the bundle was produced by merging the
+three cohorts at the (patient, drug) level, applying `log2(1 + x)`, normalising drug names
+(`PTX → paclitaxel`, `5-Fluorouracil → fluorouracil`, `Actinomycm D → dactinomycin`,
+`Ribcociclib → ribociclib`), dropping the six utidelone rows (no 128-d vector; 319 → 313),
+and averaging repeated TNBC control embeddings per patient.
 
 ### Limits of this dataset
 
 The rows are 313 (patient, drug) observations from 26 sources, and 75% of them come from
-six cell lines. Each (patient, drug) pair is measured once, without dose or time variation.
-The random row holdout is a completion setting: the same patient and the same drug can
-appear in training and test, so the evaluation does not measure extrapolation to new drugs
-or new patients. Per-gene correlations rest on about 60 test rows, which is why the
-analysis averages 20 splits and tests gene effects with a permutation null rather than
-reporting a single split.
+six LUAD/BLCA cell lines. Each (patient, drug) pair is measured once, without dose or time
+variation. The random row holdout is a completion setting: the same patient and the same
+drug can appear in training and test, so the evaluation does not measure extrapolation to
+new drugs or new patients. Per-gene correlations rest on 63 test rows, which is why the
+analysis averages 20 splits, reports a seed-noise floor and tests gene effects with a
+sign-flip permutation rather than relying on a single split.
 
 
 ## 8. Four-view alignment and target–indication progression
